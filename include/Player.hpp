@@ -16,6 +16,9 @@ private:
     WeaponStats m_weapon{25.f, 80.f, 160.f, 0.4f};
     float m_attackTimer = 0.f;
 
+    float m_attackVisualTimer = 0.f;
+    static constexpr float ATTACK_VISUAL_DURATION = 0.15f;
+
 public:
     Player();
 
@@ -26,5 +29,7 @@ public:
     bool tryAttack();
     sf::Vector2f getFacing() const;
     const WeaponStats& getWeapon() const;
+
+    void drawAttack(sf::RenderWindow& window) const;   // public
 
 };

@@ -63,6 +63,8 @@ void Game::render()
     m_camera.apply(m_window);
     m_map.draw(m_window);
     for (auto& e : m_ennemies) e.draw(m_window);
+
+    m_player.drawAttack(m_window);
     m_player.draw(m_window);
     m_window.display();
 }

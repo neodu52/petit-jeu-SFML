@@ -21,6 +21,7 @@ void Player::update(float dt, const Map& map)
 {
     m_attackTimer -= dt;
     sf::Vector2f direction{0.f, 0.f};
+    m_attackVisualTimer -= dt;
     if (sf::Keyboard::isKeyPressed(sf::Keyboard::Scancode::W))
     // scancode = position physique sur le clavier
     {
@@ -107,6 +108,7 @@ bool Player::tryAttack()
         return false;
 
     m_attackTimer = m_weapon.cooldown;
+    m_attackVisualTimer = ATTACK_VISUAL_DURATION;
     return true;
 }
 
@@ -118,4 +120,35 @@ sf::Vector2f Player::getFacing() const
 const WeaponStats& Player::getWeapon() const
 {
     return m_weapon;
+}
+
+void Player::drawAttack(sf::RenderWindow& window) const
+{
+    if (m_attackVisualTimer <= 0.f)
+        return;
+
+    const int segments = 20;
+    sf::ConvexShape arc(segments + 2);
+    arc.setPoint(0, {0.f, 0.f});
+
+    sf::Angle start = m_facing.angle() - sf::degrees(m_weapon.arcDegrees / 2.f);
+
+    // à toi : pour i de 0 à segments, calculer l'angle de chaque point
+    // angle = start + sf::degrees(m_weapon.arcDegrees * i / segments)
+    // arc.setPoint(i + 1, sf::Vector2f(m_weapon.range, 0.f).rotatedBy(angle));
+
+    for (int i = 0; i < segments; i++)
+    {
+        sf::Angle angle = start + sf::degrees(m_weapon.arcDegrees * i / segments);
+        arc.setPoint(i + 1, sf::Vector2f(m_weapon.range, 0.f).rotatedBy(angle));
+    }
+    arc.setPosition(getPosition());
+
+    // à toi : couleur blanche dont la transparence diminue avec le timer
+    // alpha = 150 * m_attackVisualTimer / ATTACK_VISUAL_DURATION
+    // arc.setFillColor(sf::Color(255, 255, 255, alpha));
+    auto alpha = 150 * m_attackVisualTimer / ATTACK_VISUAL_DURATION;
+    arc.setFillColor(sf::Color(255, 255, 255, alpha));
+
+    window.draw(arc);
 }
