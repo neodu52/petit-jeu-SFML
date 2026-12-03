@@ -1,5 +1,5 @@
 #include "Game.hpp"
-
+#include <algorithm>
 
 Game::Game() : m_window(sf::VideoMode({1920, 1080}), "mon jeu"), m_camera(sf::Vector2f(m_window.getSize()))
 {
@@ -32,6 +32,13 @@ void Game::update(float dt)
     m_camera.follow(m_player.getPosition());
     for (auto& e : m_ennemies) e.update(dt, m_player.getPosition(), m_map);
 
+    if (m_player.tryAttack())
+        playerAttack();
+
+    m_ennemies.erase(
+        std::remove_if(m_ennemies.begin(), m_ennemies.end(),
+                    [](const Ennemies& e) { return e.isDead(); }),
+        m_ennemies.end());
 }
 
 void Game::processEvents()
@@ -58,4 +65,26 @@ void Game::render()
     for (auto& e : m_ennemies) e.draw(m_window);
     m_player.draw(m_window);
     m_window.display();
+}
+
+void Game::playerAttack()
+{
+    const WeaponStats& w = m_player.getWeapon();
+    sf::Vector2f origin = m_player.getPosition();
+    sf::Vector2f facing = m_player.getFacing();
+
+    for (auto& e : m_ennemies)
+    {
+        sf::Vector2f v = e.getPosition() - origin;
+        float dist = v.length();
+        if (dist < 0.001f || dist > w.range)
+            continue;                       // trop loin (ou pile sur le joueur)
+
+        // à toi : calculer l'angle entre facing et v
+        // float angle = std::abs(facing.angleTo(v).asDegrees());
+        float angle = std::abs(facing.angleTo(v).asDegrees());
+        // à toi : si angle <= w.arcDegrees / 2.f, alors e.takeDamage(w.damage);
+        if (angle <= w.arcDegrees / 2.f)
+            e.takeDamage(w.damage);
+    }
 }

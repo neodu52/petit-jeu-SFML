@@ -1,6 +1,7 @@
 # pragma once
 #include <SFML/Graphics.hpp>
 #include "Map.hpp"
+#include "Weapon.hpp"
 #include <iostream>
 
 class Player
@@ -12,11 +13,18 @@ private:
     sf::Texture m_texture;
     sf::Sprite  m_sprite;
 
+    WeaponStats m_weapon{25.f, 80.f, 160.f, 0.4f};
+    float m_attackTimer = 0.f;
+
 public:
     Player();
 
     void update(float dt, const Map& map);
     void draw(sf::RenderWindow& window);
     sf::Vector2f getPosition() const;
+
+    bool tryAttack();
+    sf::Vector2f getFacing() const;
+    const WeaponStats& getWeapon() const;
 
 };

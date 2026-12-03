@@ -19,6 +19,7 @@ Player::Player() : m_sprite(m_texture), m_speed(300.f) {
 
 void Player::update(float dt, const Map& map)
 {
+    m_attackTimer -= dt;
     sf::Vector2f direction{0.f, 0.f};
     if (sf::Keyboard::isKeyPressed(sf::Keyboard::Scancode::W))
     // scancode = position physique sur le clavier
@@ -91,4 +92,30 @@ void Player::draw(sf::RenderWindow& window)
 sf::Vector2f Player::getPosition() const
 {
     return m_sprite.getPosition();
+}
+
+bool Player::tryAttack()
+{
+    if (m_attackTimer > 0.f)
+        return false;
+
+    bool pressed = sf::Keyboard::isKeyPressed(sf::Keyboard::Scancode::Space)
+                || sf::Mouse::isButtonPressed(sf::Mouse::Button::Left)
+                || (sf::Joystick::isConnected(0) && sf::Joystick::isButtonPressed(0, 0));
+
+    if (!pressed)
+        return false;
+
+    m_attackTimer = m_weapon.cooldown;
+    return true;
+}
+
+sf::Vector2f Player::getFacing() const
+{
+    return m_facing;
+}
+
+const WeaponStats& Player::getWeapon() const
+{
+    return m_weapon;
 }
