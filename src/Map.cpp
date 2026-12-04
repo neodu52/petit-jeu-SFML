@@ -60,7 +60,7 @@ bool Map::loadFromFile(const std::string& path)
             // à toi : parcourir layer["data"] et mettre m_solid[i] à true
             // quand la valeur est différente de 0
             auto data = layer["data"].get<std::vector<int>>();
-            for (int i = 0; i < data.size() ; i++)
+            for (size_t i = 0; i < data.size() ; i++)
                 if (data[i] != 0)
                     m_solid[i] = true;
         }

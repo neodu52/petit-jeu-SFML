@@ -13,11 +13,16 @@ private:
     sf::Texture m_texture;
     sf::Sprite  m_sprite;
 
-    WeaponStats m_weapon{25.f, 80.f, 160.f, 0.4f};
+    WeaponStats m_weapon{25.f, 80.f, 160.f, 0.4f, 250.f};
     float m_attackTimer = 0.f;
 
     float m_attackVisualTimer = 0.f;
     static constexpr float ATTACK_VISUAL_DURATION = 0.15f;
+
+    float m_maxHealth = 100.f;
+    float m_health = 100.f;
+    float m_invincibleTimer = 0.f;
+    static constexpr float INVINCIBLE_TIME = 0.6f;
 
 public:
     Player();
@@ -30,6 +35,11 @@ public:
     sf::Vector2f getFacing() const;
     const WeaponStats& getWeapon() const;
 
-    void drawAttack(sf::RenderWindow& window) const;   // public
+    void drawAttack(sf::RenderWindow& window) const;
+
+    void takeDamage(float amount);
+    bool isDead() const;
+    float getHealth() const;
+    float getMaxHealth() const;
 
 };

@@ -22,6 +22,7 @@ void Player::update(float dt, const Map& map)
     m_attackTimer -= dt;
     sf::Vector2f direction{0.f, 0.f};
     m_attackVisualTimer -= dt;
+    m_invincibleTimer -= dt;
     if (sf::Keyboard::isKeyPressed(sf::Keyboard::Scancode::W))
     // scancode = position physique sur le clavier
     {
@@ -87,6 +88,11 @@ void Player::update(float dt, const Map& map)
 
 void Player::draw(sf::RenderWindow& window)
 {
+    if (m_invincibleTimer > 0.f && static_cast<int>(m_invincibleTimer * 20) % 2 == 0)
+        m_sprite.setColor(sf::Color(255, 255, 255, 100));   // semi-transparent
+    else
+        m_sprite.setColor(sf::Color::White);
+
     window.draw(m_sprite);
 }
 
@@ -137,7 +143,7 @@ void Player::drawAttack(sf::RenderWindow& window) const
     // angle = start + sf::degrees(m_weapon.arcDegrees * i / segments)
     // arc.setPoint(i + 1, sf::Vector2f(m_weapon.range, 0.f).rotatedBy(angle));
 
-    for (int i = 0; i < segments; i++)
+    for (int i = 0; i <= segments; i++)
     {
         sf::Angle angle = start + sf::degrees(m_weapon.arcDegrees * i / segments);
         arc.setPoint(i + 1, sf::Vector2f(m_weapon.range, 0.f).rotatedBy(angle));
@@ -147,8 +153,25 @@ void Player::drawAttack(sf::RenderWindow& window) const
     // à toi : couleur blanche dont la transparence diminue avec le timer
     // alpha = 150 * m_attackVisualTimer / ATTACK_VISUAL_DURATION
     // arc.setFillColor(sf::Color(255, 255, 255, alpha));
-    auto alpha = 150 * m_attackVisualTimer / ATTACK_VISUAL_DURATION;
-    arc.setFillColor(sf::Color(255, 255, 255, alpha));
+    float alpha = 150 * m_attackVisualTimer / ATTACK_VISUAL_DURATION;
+    arc.setFillColor(sf::Color(255, 255, 255, static_cast<std::uint8_t>(alpha)));
 
     window.draw(arc);
 }
+
+void Player::takeDamage(float amount)
+{
+    if (m_invincibleTimer > 0)
+    {
+        return;
+    }
+    else
+    {
+        m_health -= amount;
+        m_invincibleTimer = INVINCIBLE_TIME;
+    }
+}
+
+bool Player::isDead() const         { return m_health <= 0.f; }
+float Player::getHealth() const     { return m_health; }
+float Player::getMaxHealth() const  { return m_maxHealth; }

@@ -5,9 +5,9 @@ Game::Game() : m_window(sf::VideoMode({1920, 1080}), "mon jeu"), m_camera(sf::Ve
 {
     m_window.setFramerateLimit(120);
     if (!m_goblinTexture.loadFromFile("assets/textures/gobelin.png"))
-    std::cerr << "Texture gobelin introuvable\n";
+        std::cerr << "Texture gobelin introuvable\n";
 
-    m_ennemies.emplace_back(m_goblinTexture, sf::Vector2f{600.f, 300.f}, 30.f, 120.f, 10.f);
+    m_ennemies.emplace_back(m_goblinTexture, sf::Vector2f{300.f, 100.f}, 30.f, 120.f, 10.f);
     m_ennemies.emplace_back(m_goblinTexture, sf::Vector2f{100.f, 100.f}, 30.f, 120.f, 10.f);
 }
 
@@ -30,15 +30,21 @@ void Game::update(float dt)
 {
     m_player.update(dt, m_map);
     m_camera.follow(m_player.getPosition());
-    for (auto& e : m_ennemies) e.update(dt, m_player.getPosition(), m_map);
+
+    for (auto& e : m_ennemies)
+        if (e.update(dt, m_player.getPosition(), m_map))
+            m_player.takeDamage(e.getDegat());
 
     if (m_player.tryAttack())
         playerAttack();
 
     m_ennemies.erase(
         std::remove_if(m_ennemies.begin(), m_ennemies.end(),
-                    [](const Ennemies& e) { return e.isDead(); }),
+                       [](const Ennemies& e) { return e.isDead(); }),
         m_ennemies.end());
+
+    if (m_player.isDead())
+        m_window.close();       // provisoire, un game over viendra avec les menus
 }
 
 void Game::processEvents()
@@ -63,9 +69,23 @@ void Game::render()
     m_camera.apply(m_window);
     m_map.draw(m_window);
     for (auto& e : m_ennemies) e.draw(m_window);
-
     m_player.drawAttack(m_window);
     m_player.draw(m_window);
+
+    // interface : vue par défaut, fixe à l'écran
+    m_window.setView(m_window.getDefaultView());
+
+    sf::RectangleShape back({300.f, 24.f});
+    back.setPosition({20.f, 20.f});
+    back.setFillColor(sf::Color(60, 60, 60));
+    m_window.draw(back);
+
+    float ratio = std::max(0.f, m_player.getHealth() / m_player.getMaxHealth());
+    sf::RectangleShape front({300.f * ratio, 24.f});
+    front.setPosition({20.f, 20.f});
+    front.setFillColor(sf::Color::Red);
+    m_window.draw(front);
+
     m_window.display();
 }
 
@@ -87,6 +107,9 @@ void Game::playerAttack()
         float angle = std::abs(facing.angleTo(v).asDegrees());
         // à toi : si angle <= w.arcDegrees / 2.f, alors e.takeDamage(w.damage);
         if (angle <= w.arcDegrees / 2.f)
-            e.takeDamage(w.damage);
+        {
+            sf::Vector2f dir = v.normalized();
+            e.takeDamage(w.damage, dir * w.knockback);
+        }
     }
 }
