@@ -22,10 +22,11 @@ Un chevalier défend son village contre des vagues de monstres. Entre deux vague
 | Se déplacer | Z Q S D (position physique) | stick gauche |
 | Viser / s'orienter | direction de marche | stick droit |
 | Attaque (arme principale) | Espace / clic gauche | bouton 0 |
-| Tirer à l'arc | clic droit | gâchette droite |
-| Changer d'arme | à définir | à définir |
-| Esquive | à définir | à définir |
-| Pause / menu | Échap | Start |
+| Tirer à l'arc | clic droit / E | bouton 2 (X) |
+| Changer d'arme | 1, 2, 3 / molette | bumpers (boutons 4 et 5) |
+| Esquive (roulade) | Maj gauche | bouton 1 (B) |
+| Pause | Échap (ou quitter la fenêtre) | Start (bouton 7) |
+| Rejouer (game over) | Entrée | bouton 0 (A) |
 | Mode éditeur (debug) | F1 | |
 | Recharger les stats (debug) | F5 | |
 
@@ -162,7 +163,9 @@ MonJeu/
 │   ├── Map.hpp
 │   ├── Player.hpp
 │   ├── Camera.hpp
-│   └── Ennemies.hpp
+│   ├── Ennemies.hpp
+│   ├── Projectile.hpp
+│   └── Weapon.hpp
 │
 ├── src/
 │   ├── main.cpp
@@ -170,7 +173,8 @@ MonJeu/
 │   ├── Map.cpp
 │   ├── Player.cpp
 │   ├── Camera.cpp
-│   └── Ennemies.cpp
+│   ├── Ennemies.cpp
+│   └── Projectile.cpp
 │
 ├── CMakeLists.txt
 ├── run.ps1
@@ -185,7 +189,8 @@ MonJeu/
 | `Player` | déplacement (clavier + manette), orientation, collisions, attaque |
 | `Camera` | `sf::View` qui suit le joueur |
 | `Map` | chargement du `.tmj`, dessin des tuiles, calque de collision |
-| `Ennemies` | poursuite du joueur, vie, dégâts (comportements à étendre) |
+| `Ennemies` | trois types (goblin, araignée, orc) avec machine à états `Poursuite → Préparation → (Saut) → Récupération` |
+| `Projectile` | flèche : trajectoire droite, disparaît contre un mur ou après sa portée |
 
 ### Format des cartes (Tiled)
 
@@ -229,33 +234,37 @@ Ou lancer `run.ps1` (configure, compile et lance le jeu). Dans VS Code, **Ctrl+S
 
 ### Fait
 - [x] fenêtre, boucle de jeu, `deltaTime`
-- [x] classes `Game`, `Player`, `Camera`, `Map`
+- [x] classes `Game`, `Player`, `Camera` (avec zoom), `Map`
 - [x] chargement d'une carte Tiled avec tileset à textures
 - [x] collisions joueur/décor (couche `collision`, déplacement axe par axe)
 - [x] sprite du joueur, orientation, clavier et manette (stick droit pour viser)
-- [x] premier ennemi qui poursuit le joueur
+- [x] armes de mêlée : épée, lance, marteau, changement d'arme, effet visuel de l'attaque
+- [x] vie du joueur, invincibilité brève, barre de vie
+- [x] ressenti des coups : clignotement, repoussement, étourdissement
+- [x] arc et projectiles (flèches)
+- [x] ennemis à comportements différents : goblin, araignée (saut), orc (frappe en zone)
+- [x] vagues avec pause entre deux, soin entre les vagues
+- [x] or : drop des ennemis, ramassage avec aimant, compteur
+- [x] esquive du joueur (roulade avec invincibilité)
+- [x] états du jeu : pause (Échap), game over avec rejouer
+- [x] interface en jeu : vie, armes, or, vague (texte si une police est trouvée)
 
 ### En cours
-- [ ] épée : cooldown, zone d'attaque en arc, dégâts, mort des ennemis
 - [ ] carte (`niveau1.tmj`) et tileset
+- [ ] sprites de l'araignée et de l'orc (placeholders : le goblin teinté et redimensionné)
 
 ### À faire (dans cet ordre)
-1. vie du joueur et attaque du goblin (avec phase de préparation)
-2. ressenti des coups (clignotement, repoussement)
-3. lance et marteau, changement d'arme
-4. arc et projectiles
-5. araignée et orc (machine à états)
-6. vagues et points d'apparition
-7. argent, marchand, améliorations
-8. esquive du joueur
-9. interface en jeu (vie, argent, numéro de vague)
-10. états du jeu et menus (principal, pause, options, game over, boutique)
-11. mode éditeur : debug, stats en JSON avec rechargement à chaud, édition de la collision
-12. animations et sprites directionnels (vue 3/4, tri par profondeur, hitbox aux pieds)
-13. sons, cinématiques
-14. pathfinding (A*) pour éviter que les ennemis se coincent derrière les murs
+1. marchand entre les vagues : achat et amélioration des armes (l'or est déjà collecté)
+2. menu principal, options, configuration des touches
+3. points d'apparition multiples placés dans Tiled (couche d'objets)
+4. collision entre ennemis (séparation) et soins / bonus au sol
+5. mode éditeur : debug, stats en JSON avec rechargement à chaud, édition de la collision
+6. animations et sprites directionnels (vue 3/4, tri par profondeur, hitbox aux pieds)
+7. sons, cinématiques
+8. pathfinding (A*) pour éviter que les ennemis se coincent derrière les murs
+9. village à défendre (barre de vie du village, ennemis qui le ciblent)
 
-> Les étapes 2 et 11 (stats en JSON, affichage de debug) sont plus utiles une fois l'épée terminée : il y a alors des zones d'attaque et des valeurs à régler. L'étape 11 peut être avancée à tout moment pour la partie « debug ».
+> Toutes les stats (armes, arc, ennemis, vagues) sont aujourd'hui dans le code. Les passer dans des fichiers JSON avec rechargement à chaud (F5) rendra l'équilibrage beaucoup plus rapide.
 
 ---
 

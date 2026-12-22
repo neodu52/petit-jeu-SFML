@@ -1,6 +1,7 @@
 cmake_minimum_required(VERSION 3.28)
 project(MonJeu LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_POLICY_VERSION_MINIMUM 3.5)   # nécessaire avec CMake 4.x (FreeType, utilisé par SFML)
 
 include(FetchContent)
 FetchContent_Declare(SFML
@@ -22,7 +23,8 @@ add_executable(MonJeu
     src/Player.cpp
     src/Camera.cpp
     src/Map.cpp
-    src/Ennemies.cpp)
+    src/Ennemies.cpp
+    src/Projectile.cpp)
 
 target_include_directories(MonJeu PRIVATE include)
 target_link_libraries(MonJeu PRIVATE SFML::Graphics nlohmann_json::nlohmann_json)

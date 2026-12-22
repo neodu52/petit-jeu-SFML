@@ -1,6 +1,8 @@
 #include "Camera.hpp"
 
-Camera::Camera(sf::Vector2f size) : m_view(sf::Vector2f{size.x / 2.f, size.y / 2.f}, size)
+// La vue couvre une zone plus petite que la fenêtre : SFML l'étire pour remplir l'écran, ce qui donne le zoom.
+Camera::Camera(sf::Vector2f size, float zoom)
+    : m_view(sf::Vector2f{size.x / 2.f, size.y / 2.f}, size / zoom)
 {
 }
 
@@ -11,5 +13,5 @@ void Camera::follow(sf::Vector2f target)
 
 void Camera::apply(sf::RenderWindow& window)
 {
-    window.setView(m_view); 
+    window.setView(m_view);
 }
