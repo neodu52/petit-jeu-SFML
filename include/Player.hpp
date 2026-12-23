@@ -3,6 +3,7 @@
 #include <array>
 #include <iostream>
 #include "Map.hpp"
+#include "Enchantment.hpp"
 #include "Settings.hpp"
 #include "Weapon.hpp"
 
@@ -11,6 +12,8 @@ class Player
 public:
     static constexpr int WEAPON_COUNT = 3;
     static constexpr int MAX_UPGRADE_LEVEL = 5;
+    static constexpr int START_ARROWS  = 20;        // flèches (et capacité du carquois) au début de la partie
+    static constexpr int MAX_ARROWS_CAP = 60;       // capacité maximale du carquois, même avec les améliorations
 
 private:
     const Settings& m_settings;         // touches configurées par le joueur
@@ -41,6 +44,11 @@ private:
     BowStats m_bow{};
     int m_bowLevel = 0;
     float m_bowTimer = 0.f;
+    int m_arrows = START_ARROWS;
+    int m_maxArrows = START_ARROWS;
+
+    // niveau de chaque enchantement (0 = pas acheté)
+    std::array<int, Enchantment::COUNT> m_enchantLevel{};
 
     // esquive (roulade) : brève invincibilité, puis temps de recharge
     float m_dodgeTimer = 0.f;
@@ -78,8 +86,16 @@ public:
     void drawAttack(sf::RenderWindow& window) const;
 
     // arc
-    bool tryShoot();
+    bool tryShoot();                            // false s'il n'y a plus de flèche
     const BowStats& getBow() const;
+    int getArrows() const;
+    int getMaxArrows() const;
+    void addArrows(int amount);                 // plafonné à la capacité du carquois
+    void increaseMaxArrows(int amount);         // agrandit le carquois (et le remplit d'autant)
+
+    // enchantements (marchand)
+    int getEnchantLevel(int id) const;
+    bool upgradeEnchant(int id);                // false si niveau maximum
 
     // améliorations (marchand) : chaque niveau = +20 % de dégâts et -5 % de temps de recharge
     const WeaponStats& getWeaponStats(int index) const;

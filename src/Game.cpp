@@ -1,6 +1,7 @@
 #include "Game.hpp"
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 
 namespace
 {
@@ -292,24 +293,54 @@ void Game::processEvents()
         {
             if (const auto* key = event->getIf<sf::Event::KeyPressed>())
             {
-                // flèches ou W/S (position physique : Z/S sur AZERTY) pour choisir, Entrée ou Espace pour acheter
-                if (key->code == sf::Keyboard::Key::Escape || key->scancode == m_settings.getKey(Action::Interact))
+                using Key  = sf::Keyboard::Key;
+                using Scan = sf::Keyboard::Scancode;
+                const int count = shopItemCount();
+
+                // haut/bas ou W/S (position physique : Z/S sur AZERTY) : choisir ; gauche/droite ou A/D : changer d'onglet
+                if (key->code == Key::Escape || key->scancode == m_settings.getKey(Action::Interact))
                     m_state = State::Playing;
-                else if (key->code == sf::Keyboard::Key::Up || key->scancode == sf::Keyboard::Scancode::W)
-                    m_shopSelection = (m_shopSelection + SHOP_ITEM_COUNT - 1) % SHOP_ITEM_COUNT;
-                else if (key->code == sf::Keyboard::Key::Down || key->scancode == sf::Keyboard::Scancode::S)
-                    m_shopSelection = (m_shopSelection + 1) % SHOP_ITEM_COUNT;
-                else if (key->code == sf::Keyboard::Key::Enter || key->code == sf::Keyboard::Key::Space)
-                    buyItem(m_shopSelection);
+                else if (key->code == Key::Up || key->scancode == Scan::W)
+                    m_shopSelection = (m_shopSelection + count - 1) % count;
+                else if (key->code == Key::Down || key->scancode == Scan::S)
+                    m_shopSelection = (m_shopSelection + 1) % count;
+                else if (key->code == Key::Left || key->code == Key::Right
+                         || key->scancode == Scan::A || key->scancode == Scan::D)
+                {
+                    m_shopTab = 1 - m_shopTab;
+                    m_shopSelection = 0;
+                    m_shopMessage.clear();
+                }
+                else if (key->code == Key::Enter || key->code == Key::Space)
+                {
+                    if (m_shopTab == 0)
+                        buyItem(m_shopSelection);
+                    else
+                        buyEnchant(m_shopSelection);
+                }
             }
             else if (const auto* btn = event->getIf<sf::Event::JoystickButtonPressed>())
             {
+                const int count = shopItemCount();
+
+                // 0 : A (acheter) / 1 : B et 3 : Y (fermer) / 2 : X (changer d'onglet) / 4 et 5 : bumpers (choisir)
                 if (btn->button == 4)
-                    m_shopSelection = (m_shopSelection + SHOP_ITEM_COUNT - 1) % SHOP_ITEM_COUNT;
+                    m_shopSelection = (m_shopSelection + count - 1) % count;
                 else if (btn->button == 5)
-                    m_shopSelection = (m_shopSelection + 1) % SHOP_ITEM_COUNT;
+                    m_shopSelection = (m_shopSelection + 1) % count;
+                else if (btn->button == 2)
+                {
+                    m_shopTab = 1 - m_shopTab;
+                    m_shopSelection = 0;
+                    m_shopMessage.clear();
+                }
                 else if (btn->button == 0)
-                    buyItem(m_shopSelection);
+                {
+                    if (m_shopTab == 0)
+                        buyItem(m_shopSelection);
+                    else
+                        buyEnchant(m_shopSelection);
+                }
                 else if (btn->button == 1 || btn->button == 3)
                     m_state = State::Playing;
             }
@@ -409,6 +440,7 @@ void Game::update(float dt)
         m_ennemies.end());
 
     updateCoins(dt);
+    updateBolts(dt);
     updateWaves(dt);
 
     if (m_player.isDead())
@@ -452,7 +484,7 @@ void Game::playerAttack()
         }
 
         if (hit)
-            e.takeDamage(w.damage, v.normalized() * w.knockback);
+            dealDamage(e, w.damage, v.normalized() * w.knockback);
     }
 }
 
@@ -471,7 +503,7 @@ void Game::updateProjectiles(float dt)
 
             if ((e.getPosition() - p.getPosition()).length() <= e.getRadius())
             {
-                e.takeDamage(p.getDamage(), p.getDirection() * p.getKnockback());
+                dealDamage(e, p.getDamage(), p.getDirection() * p.getKnockback());
                 p.kill();               // une flèche ne touche qu'un seul ennemi
                 break;
             }
@@ -507,6 +539,67 @@ void Game::updateCoins(float dt)
 
         ++i;
     }
+}
+
+// ---------------------------------------------------------------- dégâts et enchantements
+
+void Game::dealDamage(Ennemies& target, float amount, sf::Vector2f knockback)
+{
+    using namespace Enchantment;
+    auto level = [this](int id) { return m_player.getEnchantLevel(id); };
+
+    // coup critique : dégâts doublés
+    float crit = critChance(level(Crit));
+    if (crit > 0.f && std::uniform_real_distribution<float>(0.f, 1.f)(m_rng) < crit)
+        amount *= 2.f;
+
+    target.takeDamage(amount, knockback);
+
+    // feu : brûle pendant quelques secondes
+    if (level(Fire) > 0)
+        target.applyBurn(burnDps(level(Fire)), BURN_DURATION);
+
+    // givre : ralentit
+    if (level(Frost) > 0)
+        target.applySlow(slowFactor(level(Frost)), SLOW_DURATION);
+
+    // vampirisme : une part des dégâts revient en vie
+    if (level(Vampirism) > 0)
+        m_player.heal(amount * lifesteal(level(Vampirism)));
+
+    // foudre : un éclair frappe l'ennemi vivant le plus proche (une seule fois, sans enchaîner davantage)
+    if (level(Lightning) > 0)
+    {
+        Ennemies* nearest = nullptr;
+        float best = CHAIN_RANGE;
+        for (auto& other : m_ennemies)
+        {
+            if (&other == &target || other.isDead())
+                continue;
+            float d = (other.getPosition() - target.getPosition()).length();
+            if (d < best)
+            {
+                best = d;
+                nearest = &other;
+            }
+        }
+
+        if (nearest)
+        {
+            nearest->takeDamage(amount * chainFraction(level(Lightning)), {0.f, 0.f});
+            m_bolts.push_back(Bolt{target.getPosition(), nearest->getPosition(), BOLT_TIME});
+        }
+    }
+}
+
+void Game::updateBolts(float dt)
+{
+    for (auto& b : m_bolts)
+        b.timer -= dt;
+
+    m_bolts.erase(
+        std::remove_if(m_bolts.begin(), m_bolts.end(), [](const Bolt& b) { return b.timer <= 0.f; }),
+        m_bolts.end());
 }
 
 // ---------------------------------------------------------------- placement
@@ -607,6 +700,7 @@ void Game::updateWaves(float dt)
         m_phase = WavePhase::Break;
         m_phaseTimer = BREAK_TIME;
         m_player.heal(BREAK_HEAL);
+        m_player.addArrows(BREAK_ARROWS);
         placeMerchant();
     }
 }
@@ -617,12 +711,14 @@ void Game::restart()
     m_ennemies.clear();
     m_projectiles.clear();
     m_coins.clear();
+    m_bolts.clear();
     m_spawnQueue.clear();
 
     m_wave = 0;
     m_phase = WavePhase::Break;
     m_phaseTimer = FIRST_BREAK;
     m_spawnTimer = 0.f;
+    m_shopTab = 0;
     m_shopSelection = 0;
     m_shopMessage.clear();
     m_waitingForKey = false;
@@ -657,8 +753,14 @@ void Game::tryOpenShop()
     }
 
     m_state = State::Shop;          // le jeu est en pause tant que la boutique est ouverte
+    m_shopTab = 0;
     m_shopSelection = 0;
     m_shopMessage.clear();
+}
+
+int Game::shopItemCount() const
+{
+    return (m_shopTab == 0) ? EQUIP_ITEM_COUNT : Enchantment::COUNT;
 }
 
 int Game::itemCost(int item) const
@@ -678,7 +780,16 @@ int Game::itemCost(int item) const
     if (item == ITEM_POTION)
         return (m_player.getHealth() >= m_player.getMaxHealth()) ? -1 : 20;
 
-    return 60;                      // vie maximale
+    if (item == ITEM_MAX_HEALTH)
+        return 60;
+
+    if (item == ITEM_ARROWS)
+        return (m_player.getArrows() >= m_player.getMaxArrows()) ? -1 : 15;
+
+    if (item == ITEM_QUIVER)
+        return (m_player.getMaxArrows() >= Player::MAX_ARROWS_CAP) ? -1 : 50;
+
+    return -1;
 }
 
 std::string Game::itemLabel(int item) const
@@ -696,7 +807,13 @@ std::string Game::itemLabel(int item) const
     if (item == ITEM_POTION)
         return "Potion de soin";
 
-    return "Vie maximale";
+    if (item == ITEM_MAX_HEALTH)
+        return "Vie maximale";
+
+    if (item == ITEM_ARROWS)
+        return "Flèches (+10)";
+
+    return "Grand carquois";
 }
 
 std::string Game::itemDetail(int item) const
@@ -722,7 +839,18 @@ std::string Game::itemDetail(int item) const
     if (item == ITEM_POTION)
         return (itemCost(item) < 0) ? "Votre vie est déjà pleine" : "Rend 50 points de vie";
 
-    return "Vie max " + fmt(m_player.getMaxHealth()) + " -> " + fmt(m_player.getMaxHealth() + 20.f);
+    if (item == ITEM_MAX_HEALTH)
+        return "Vie max " + fmt(m_player.getMaxHealth()) + " -> " + fmt(m_player.getMaxHealth() + 20.f);
+
+    if (item == ITEM_ARROWS)
+        return (itemCost(item) < 0) ? "Votre carquois est plein"
+               : "Vous avez " + std::to_string(m_player.getArrows()) + " / " + std::to_string(m_player.getMaxArrows()) + " flèches";
+
+    // grand carquois
+    if (itemCost(item) < 0)
+        return "Capacité maximale (" + std::to_string(Player::MAX_ARROWS_CAP) + " flèches)";
+    return "Capacité " + std::to_string(m_player.getMaxArrows()) + " -> "
+           + std::to_string(std::min(m_player.getMaxArrows() + 10, Player::MAX_ARROWS_CAP)) + " flèches";
 }
 
 void Game::buyItem(int item)
@@ -746,10 +874,58 @@ void Game::buyItem(int item)
         m_player.upgradeBow();
     else if (item == ITEM_POTION)
         m_player.heal(50.f);
-    else
+    else if (item == ITEM_MAX_HEALTH)
         m_player.increaseMaxHealth(20.f);
+    else if (item == ITEM_ARROWS)
+        m_player.addArrows(10);
+    else if (item == ITEM_QUIVER)
+        m_player.increaseMaxArrows(10);
 
     m_shopMessage = "Achat effectué";
+}
+
+int Game::enchantCost(int id) const
+{
+    int level = m_player.getEnchantLevel(id);
+    return (level >= Enchantment::MAX_LEVEL) ? -1 : Enchantment::cost(level);
+}
+
+std::string Game::enchantLabel(int id) const
+{
+    return std::string(Enchantment::name(id)) + "  (niveau " + std::to_string(m_player.getEnchantLevel(id))
+           + "/" + std::to_string(Enchantment::MAX_LEVEL) + ")";
+}
+
+std::string Game::enchantDetail(int id) const
+{
+    int level = m_player.getEnchantLevel(id);
+
+    if (level >= Enchantment::MAX_LEVEL)
+        return "Niveau maximum : " + Enchantment::describe(id, level);
+
+    if (level == 0)
+        return Enchantment::describe(id, 1);
+
+    return Enchantment::describe(id, level) + "  ->  " + Enchantment::describe(id, level + 1);
+}
+
+void Game::buyEnchant(int id)
+{
+    int cost = enchantCost(id);
+    if (cost < 0)
+    {
+        m_shopMessage = "Niveau maximum";
+        return;
+    }
+
+    if (!m_player.spendGold(cost))
+    {
+        m_shopMessage = "Pas assez d'or";
+        return;
+    }
+
+    m_player.upgradeEnchant(id);
+    m_shopMessage = "Enchantement acheté";
 }
 
 // ---------------------------------------------------------------- affichage
@@ -873,6 +1049,23 @@ void Game::drawWorld()
     }
 
     for (auto& e : m_ennemies) e.draw(m_window);
+
+    // éclairs de l'enchantement Foudre
+    for (const auto& b : m_bolts)
+    {
+        sf::Vector2f d = b.to - b.from;
+        float len = d.length();
+        if (len < 0.001f)
+            continue;
+
+        sf::RectangleShape line({len, 3.f});
+        line.setOrigin({0.f, 1.5f});
+        line.setPosition(b.from);
+        line.setRotation(d.angle());
+        line.setFillColor(sf::Color(255, 240, 120, static_cast<std::uint8_t>(255.f * b.timer / Enchantment::BOLT_TIME)));
+        m_window.draw(line);
+    }
+
     for (const auto& p : m_projectiles) p.draw(m_window);
     m_player.drawAttack(m_window);
     m_player.draw(m_window);
@@ -924,6 +1117,18 @@ void Game::drawHud()
     // textes (affichés seulement si une police a été trouvée)
     drawText("Or : " + std::to_string(m_player.getGold()), {20.f, 104.f}, 28, Align::Left, sf::Color(255, 215, 0));
 
+    // flèches restantes (en rouge quand le carquois est vide)
+    sf::Color arrowColor = (m_player.getArrows() == 0) ? sf::Color(230, 70, 70) : sf::Color::White;
+    drawText("Flèches : " + std::to_string(m_player.getArrows()) + " / " + std::to_string(m_player.getMaxArrows()),
+             {20.f, 142.f}, 26, Align::Left, arrowColor);
+
+    // enchantements actifs
+    std::string enchants;
+    for (int id = 0; id < Enchantment::COUNT; id++)
+        if (m_player.getEnchantLevel(id) > 0)
+            enchants += std::string(Enchantment::name(id)) + " " + std::to_string(m_player.getEnchantLevel(id)) + "    ";
+    drawText(enchants, {20.f, 178.f}, 20, Align::Left, sf::Color(200, 170, 255));
+
     std::string waveText;
     if (m_phase == WavePhase::Fight)
     {
@@ -960,49 +1165,75 @@ void Game::drawShop()
     drawShade();
 
     // panneau
-    sf::RectangleShape panel({900.f, 600.f});
-    panel.setOrigin({450.f, 300.f});
+    sf::RectangleShape panel({900.f, 740.f});
+    panel.setOrigin({450.f, 370.f});
     panel.setPosition({cx, cy});
     panel.setFillColor(sf::Color(30, 25, 40, 245));
     panel.setOutlineThickness(3.f);
     panel.setOutlineColor(sf::Color(150, 60, 170));
     m_window.draw(panel);
 
-    drawText("MARCHAND", {cx, cy - 270.f}, 48, Align::Center);
-    drawText("Or : " + std::to_string(m_player.getGold()), {cx + 420.f, cy - 265.f}, 30, Align::Right, sf::Color(255, 215, 0));
+    drawText("MARCHAND", {cx, cy - 335.f}, 44, Align::Center);
+    drawText("Or : " + std::to_string(m_player.getGold()), {cx + 420.f, cy - 325.f}, 28, Align::Right, sf::Color(255, 215, 0));
 
-    // les articles
-    const float rowHeight = 70.f;
-    const float top = cy - 200.f;
+    // onglets
+    const char* tabNames[2] = {"Équipement", "Enchantements"};
+    for (int t = 0; t < 2; t++)
+    {
+        float x = cx + (t == 0 ? -170.f : 170.f);
+        bool active = (t == m_shopTab);
 
-    for (int i = 0; i < SHOP_ITEM_COUNT; i++)
+        drawText(tabNames[t], {x, cy - 275.f}, 30, Align::Center, active ? sf::Color(255, 215, 0) : sf::Color(140, 140, 140));
+
+        if (active)
+        {
+            sf::RectangleShape underline({260.f, 3.f});
+            underline.setOrigin({130.f, 1.5f});
+            underline.setPosition({x, cy - 232.f});
+            underline.setFillColor(sf::Color(255, 215, 0));
+            m_window.draw(underline);
+        }
+    }
+
+    drawText(m_shopTab == 0 ? "Améliorez vos armes, soignez-vous, faites le plein de flèches"
+                            : "Les enchantements s'appliquent à toutes vos armes, y compris l'arc",
+             {cx, cy - 215.f}, 19, Align::Center, sf::Color(170, 170, 170));
+
+    // les articles de l'onglet ouvert
+    const float rowHeight = 62.f;
+    const float top = cy - 185.f;
+
+    for (int i = 0; i < shopItemCount(); i++)
     {
         float y = top + i * rowHeight;
 
         if (i == m_shopSelection)
         {
-            sf::RectangleShape highlight({860.f, rowHeight - 8.f});
+            sf::RectangleShape highlight({860.f, rowHeight - 6.f});
             highlight.setPosition({cx - 430.f, y});
             highlight.setFillColor(sf::Color(255, 255, 255, 40));
             m_window.draw(highlight);
         }
 
-        int cost = itemCost(i);
-        bool affordable = (cost >= 0 && m_player.getGold() >= cost);
+        int cost         = (m_shopTab == 0) ? itemCost(i)    : enchantCost(i);
+        std::string name = (m_shopTab == 0) ? itemLabel(i)   : enchantLabel(i);
+        std::string info = (m_shopTab == 0) ? itemDetail(i)  : enchantDetail(i);
+        bool affordable  = (cost >= 0 && m_player.getGold() >= cost);
 
-        drawText(itemLabel(i), {cx - 410.f, y + 4.f}, 28, Align::Left);
-        drawText(itemDetail(i), {cx - 410.f, y + 36.f}, 20, Align::Left, sf::Color(180, 180, 180));
+        drawText(name, {cx - 410.f, y + 2.f}, 26, Align::Left);
+        drawText(info, {cx - 410.f, y + 32.f}, 19, Align::Left, sf::Color(180, 180, 180));
 
         std::string price = (cost < 0) ? "--" : std::to_string(cost) + " or";
         sf::Color priceColor = (cost < 0) ? sf::Color(120, 120, 120)
                              : affordable ? sf::Color(255, 215, 0)
                                           : sf::Color(220, 80, 80);     // trop cher : rouge
-        drawText(price, {cx + 410.f, y + 14.f}, 28, Align::Right, priceColor);
+        drawText(price, {cx + 410.f, y + 10.f}, 26, Align::Right, priceColor);
     }
 
-    drawText(m_shopMessage, {cx, cy + 240.f}, 26, Align::Center, sf::Color(150, 220, 150));
-    drawText("Haut / Bas : choisir     Entrée / Espace : acheter     " + m_settings.keyName(Action::Interact) + " / Échap : fermer",
-             {cx, cy + 275.f}, 20, Align::Center, sf::Color(200, 200, 200));
+    drawText(m_shopMessage, {cx, cy + 318.f}, 24, Align::Center, sf::Color(150, 220, 150));
+    drawText("Haut / Bas : choisir     Gauche / Droite : onglet     Entrée : acheter     "
+             + m_settings.keyName(Action::Interact) + " / Échap : fermer",
+             {cx, cy + 348.f}, 19, Align::Center, sf::Color(200, 200, 200));
 }
 
 void Game::drawShade()

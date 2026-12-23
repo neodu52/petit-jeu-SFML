@@ -22,6 +22,10 @@ public:
     float getRadius() const;        // rayon de touche (pour les flèches)
     int getGoldValue() const;
 
+    // effets d'état (enchantements du joueur)
+    void applyBurn(float damagePerSecond, float duration);      // brûlure : dégâts continus
+    void applySlow(float speedFactor, float duration);          // ralentissement (0.5 = deux fois plus lent)
+
 private:
     struct Stats
     {
@@ -60,6 +64,10 @@ private:
     bool m_leapHit = false;
 
     sf::Vector2f m_knockback{0.f, 0.f};
+    float m_burnTimer = 0.f;
+    float m_burnDps = 0.f;
+    float m_slowTimer = 0.f;
+    float m_slowFactor = 1.f;
     float m_hitTimer = 0.f;         // étourdissement : l'ennemi ne fait rien
     float m_flashTimer = 0.f;       // clignotement visuel
     static constexpr float HIT_STUN_TIME      = 0.15f;

@@ -58,6 +58,19 @@ bool Ennemies::update(float dt, sf::Vector2f playerPos, const Map& map)
     m_hitTimer   -= dt;
     m_flashTimer -= dt;
 
+    // effets d'état : la brûlure retire de la vie en continu, le ralentissement
+    // ralentit tout ce que fait l'ennemi (déplacement, préparation, saut, récupération)
+    if (m_burnTimer > 0.f)
+    {
+        m_burnTimer -= dt;
+        m_vie -= m_burnDps * dt;
+        if (m_vie <= 0.f)
+            return false;               // mort par les flammes : il n'attaque plus
+    }
+    if (m_slowTimer > 0.f)
+        m_slowTimer -= dt;
+    const float sdt = (m_slowTimer > 0.f) ? dt * m_slowFactor : dt;   // dt "ralenti"
+
     sf::Vector2f toPlayer = playerPos - m_sprite.getPosition();
     float dist = toPlayer.length();
     bool strike = false;
@@ -85,14 +98,14 @@ bool Ennemies::update(float dt, sf::Vector2f playerPos, const Map& map)
             else    // dist > triggerRange > 0 : on peut normaliser
             {
                 sf::Vector2f dir = toPlayer.normalized();
-                moveWithCollision(dir * m_stats.speed * dt, map);
+                moveWithCollision(dir * m_stats.speed * sdt, map);
                 faceDirection(dir);
             }
             break;
 
         case State::Windup:
             faceDirection(toPlayer);
-            m_stateTimer -= dt;
+            m_stateTimer -= sdt;
             if (m_stateTimer <= 0.f)
             {
                 if (m_stats.leaps)
@@ -114,7 +127,7 @@ bool Ennemies::update(float dt, sf::Vector2f playerPos, const Map& map)
 
         case State::Leap:
         {
-            moveWithCollision(m_leapDir * m_stats.leapSpeed * dt, map);
+            moveWithCollision(m_leapDir * m_stats.leapSpeed * sdt, map);
 
             float d = (playerPos - m_sprite.getPosition()).length();
             if (!m_leapHit && d <= m_stats.strikeRange)
@@ -123,7 +136,7 @@ bool Ennemies::update(float dt, sf::Vector2f playerPos, const Map& map)
                 m_leapHit = true;           // un seul coup par saut
             }
 
-            m_stateTimer -= dt;
+            m_stateTimer -= sdt;
             if (m_stateTimer <= 0.f)
             {
                 m_state = State::Recover;
@@ -133,7 +146,7 @@ bool Ennemies::update(float dt, sf::Vector2f playerPos, const Map& map)
         }
 
         case State::Recover:
-            m_stateTimer -= dt;
+            m_stateTimer -= sdt;
             if (m_stateTimer <= 0.f)
                 m_state = State::Chase;
             break;
@@ -147,6 +160,10 @@ bool Ennemies::update(float dt, sf::Vector2f playerPos, const Map& map)
         m_sprite.setColor(sf::Color::Red);                          // attaque imminente
     else if (m_state == State::Recover && m_stats.recoverDamageMult > 1.f)
         m_sprite.setColor(sf::Color(255, 230, 120));                // vulnérable : frappe maintenant
+    else if (m_burnTimer > 0.f)
+        m_sprite.setColor(sf::Color(255, 150, 60));                 // en feu
+    else if (m_slowTimer > 0.f)
+        m_sprite.setColor(sf::Color(130, 180, 255));                // gelé
     else
         m_sprite.setColor(m_stats.tint);
 
@@ -178,6 +195,22 @@ void Ennemies::takeDamage(float amount, sf::Vector2f knockbackVelocity)
         m_hitTimer = HIT_STUN_TIME;
         m_state = State::Chase;         // l'attaque en préparation (ou le saut) est annulée
     }
+}
+
+void Ennemies::applyBurn(float damagePerSecond, float duration)
+{
+    // pas de cumul : une nouvelle brûlure garde la plus forte et relance la durée
+    if (m_burnTimer > 0.f)
+        m_burnDps = std::max(m_burnDps, damagePerSecond);
+    else
+        m_burnDps = damagePerSecond;
+    m_burnTimer = duration;
+}
+
+void Ennemies::applySlow(float speedFactor, float duration)
+{
+    m_slowFactor = (m_slowTimer > 0.f) ? std::min(m_slowFactor, speedFactor) : speedFactor;
+    m_slowTimer = duration;
 }
 
 bool Ennemies::isDead() const        { return m_vie <= 0.f; }

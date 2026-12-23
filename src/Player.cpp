@@ -50,6 +50,9 @@ void Player::reset()
     m_weaponLevel.fill(0);
     m_bow = defaultBow();
     m_bowLevel = 0;
+    m_arrows = START_ARROWS;
+    m_maxArrows = START_ARROWS;
+    m_enchantLevel.fill(0);
     m_weaponIndex = 0;
     m_attackTimer = 0.f;
     m_attackVisualTimer = 0.f;
@@ -252,7 +255,7 @@ void Player::drawAttack(sf::RenderWindow& window) const
 
 bool Player::tryShoot()
 {
-    if (m_bowTimer > 0.f || m_dodgeTimer > 0.f)
+    if (m_bowTimer > 0.f || m_dodgeTimer > 0.f || m_arrows <= 0)
         return false;
 
     // clic droit, touche configurée (E par défaut), ou bouton 2 de la manette (X sur une manette Xbox)
@@ -264,12 +267,41 @@ bool Player::tryShoot()
         return false;
 
     m_bowTimer = m_bow.cooldown;
+    m_arrows--;
     return true;
 }
 
 const BowStats& Player::getBow() const
 {
     return m_bow;
+}
+
+int Player::getArrows() const    { return m_arrows; }
+int Player::getMaxArrows() const { return m_maxArrows; }
+
+void Player::addArrows(int amount)
+{
+    m_arrows = std::min(m_maxArrows, m_arrows + amount);
+}
+
+void Player::increaseMaxArrows(int amount)
+{
+    m_maxArrows = std::min(MAX_ARROWS_CAP, m_maxArrows + amount);
+    m_arrows = std::min(m_maxArrows, m_arrows + amount);
+}
+
+int Player::getEnchantLevel(int id) const
+{
+    return m_enchantLevel[id];
+}
+
+bool Player::upgradeEnchant(int id)
+{
+    if (id < 0 || id >= Enchantment::COUNT || m_enchantLevel[id] >= Enchantment::MAX_LEVEL)
+        return false;
+
+    m_enchantLevel[id]++;
+    return true;
 }
 
 const WeaponStats& Player::getWeaponStats(int index) const

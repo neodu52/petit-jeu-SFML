@@ -8,6 +8,7 @@
 #include "Player.hpp"
 #include "Camera.hpp"
 #include "Map.hpp"
+#include "Enchantment.hpp"
 #include "Ennemies.hpp"
 #include "Projectile.hpp"
 #include "Settings.hpp"
@@ -21,12 +22,16 @@ private:
     enum class Align { Left, Center, Right };
     enum class MenuInput { None, Up, Down, Left, Right, Select, Back };
     struct Coin { sf::Vector2f position; int value; };
+    struct Bolt { sf::Vector2f from; sf::Vector2f to; float timer; };      // éclair de l'enchantement Foudre
 
-    // articles du marchand : 0..2 = armes de mêlée (même numéro que dans Player), puis :
-    static constexpr int ITEM_BOW        = 3;
-    static constexpr int ITEM_POTION     = 4;
-    static constexpr int ITEM_MAX_HEALTH = 5;
-    static constexpr int SHOP_ITEM_COUNT = 6;
+    // onglet 0 de la boutique, "Équipement" : 0..2 = armes de mêlée (même numéro que dans Player), puis :
+    static constexpr int ITEM_BOW          = 3;
+    static constexpr int ITEM_POTION       = 4;
+    static constexpr int ITEM_MAX_HEALTH   = 5;
+    static constexpr int ITEM_ARROWS       = 6;
+    static constexpr int ITEM_QUIVER       = 7;
+    static constexpr int EQUIP_ITEM_COUNT  = 8;
+    // onglet 1, "Enchantements" : un article par enchantement (voir Enchantment.hpp)
 
     static constexpr const char* SETTINGS_FILE = "settings.json";
 
@@ -54,6 +59,9 @@ private:
     void updateWaves(float dt);
     void startWave();
     void spawnEnemy(EnemyType type);
+    // tous les dégâts du joueur passent par ici : critique, brûlure, givre, vampirisme, foudre
+    void dealDamage(Ennemies& target, float amount, sf::Vector2f knockback);
+    void updateBolts(float dt);
     void restart();                     // nouvelle partie
 
     // placement : choisit au hasard une case libre dont la distance au joueur est dans [minDist, maxDist]
@@ -63,10 +71,15 @@ private:
     void placeMerchant();
     bool nearMerchant() const;
     void tryOpenShop();
+    int shopItemCount() const;          // dépend de l'onglet ouvert
     int itemCost(int item) const;       // -1 si indisponible (niveau max, vie pleine)
     std::string itemLabel(int item) const;
     std::string itemDetail(int item) const;
     void buyItem(int item);
+    int enchantCost(int id) const;      // -1 si niveau maximum
+    std::string enchantLabel(int id) const;
+    std::string enchantDetail(int id) const;
+    void buyEnchant(int id);
 
     // affichage
     void drawWorld();
@@ -87,6 +100,7 @@ private:
     std::vector<Ennemies> m_ennemies;
     std::vector<Projectile> m_projectiles;
     std::vector<Coin> m_coins;
+    std::vector<Bolt> m_bolts;
 
     sf::Font m_font;
     bool m_fontLoaded = false;
@@ -113,6 +127,7 @@ private:
     // marchand (présent seulement pendant les pauses entre les vagues)
     bool m_merchantActive = false;
     sf::Vector2f m_merchantPos{0.f, 0.f};
+    int m_shopTab = 0;                  // 0 = équipement, 1 = enchantements
     int m_shopSelection = 0;
     std::string m_shopMessage;
 
@@ -120,6 +135,7 @@ private:
     static constexpr float BREAK_TIME  = 6.f;       // pause entre deux vagues
     static constexpr float SPAWN_DELAY = 0.8f;      // délai entre deux apparitions dans une vague
     static constexpr float BREAK_HEAL  = 30.f;      // soin à la fin d'une vague
+    static constexpr int   BREAK_ARROWS = 10;       // flèches rendues à la fin d'une vague
     static constexpr float MERCHANT_RANGE = 90.f;   // distance d'interaction avec le marchand
 
 public:

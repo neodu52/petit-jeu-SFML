@@ -24,11 +24,11 @@ Les touches du clavier **se changent dans Options > Touches** (voir plus bas). L
 | Se déplacer | Z Q S D (position physique) | stick gauche |
 | Viser / s'orienter | direction de marche | stick droit |
 | Attaque (arme principale) | Espace / clic gauche | bouton 0 |
-| Tirer à l'arc | clic droit / E | bouton 2 (X) |
+| Tirer à l'arc (flèches limitées) | clic droit / E | bouton 2 (X) |
 | Changer d'arme | 1, 2, 3 / molette | bumpers (boutons 4 et 5) |
 | Esquive (roulade) | Maj gauche | bouton 1 (B) |
 | Parler au marchand (entre les vagues) | F | bouton 3 (Y) |
-| Dans la boutique : choisir / acheter / fermer | flèches ou Z S / Entrée ou Espace / F ou Échap | bumpers / A / B ou Y |
+| Dans la boutique : choisir / changer d'onglet / acheter / fermer | haut-bas ou Z S / gauche-droite ou Q D / Entrée ou Espace / F ou Échap | bumpers / X / A / B ou Y |
 | Pause | Échap (ou quitter la fenêtre) | Start (bouton 7) |
 | Menus : naviguer / valider / retour | flèches ou Z Q S D / Entrée ou Espace / Échap | bumpers / A / B ou Start |
 | Mode éditeur (debug) | F1 | |
@@ -45,7 +45,7 @@ Les touches du clavier **se changent dans Options > Touches** (voir plus bas). L
 | **Épée** | arc de 160°, portée moyenne | moyenne | modérés | polyvalente, arc blanc visible à l'écran |
 | **Lance** | arc très étroit, grande portée | la plus rapide | modérés (à équilibrer) | touche plusieurs ennemis alignés |
 | **Marteau** | cercle placé **devant** le joueur | lente | élevés | grande zone, repousse les ennemis |
-| **Arc** | projectile en ligne droite | cooldown moyen | modérés | toujours équipé, bouton dédié (peut devenir un pistolet à poudre noire) |
+| **Arc** | projectile en ligne droite | cooldown moyen | modérés | toujours équipé, bouton dédié, **munitions limitées** (peut devenir un pistolet à poudre noire) |
 
 Les armes partagent la même structure (`WeaponStats` : dégâts, portée, angle, cooldown). Un type de zone (`Arc` ou `Cercle`) et un décalage permettent de couvrir le marteau.
 
@@ -83,21 +83,41 @@ Idées pour plus tard :
 - une vague apparaît après une courte pause (3 s au lancement, 6 s ensuite)
 - composition de la vague *n* : `3 + 2n` goblins, `min(n - 1, 8)` araignées à partir de la vague 2, et un orc toutes les 5 vagues
 - les ennemis apparaissent un par un (0,8 s d'écart) sur une **case libre choisie au hasard, à au moins 250 px du joueur**
-- la vague est finie quand tous les ennemis sont apparus et morts : le joueur récupère 30 PV et le marchand apparaît
+- la vague est finie quand tous les ennemis sont apparus et morts : le joueur récupère **30 PV et 10 flèches**, et le marchand apparaît
+
+### Flèches
+- le carquois contient **20 flèches** au départ, une flèche est consommée à chaque tir ; à 0, impossible de tirer (le compteur du HUD devient rouge)
+- sources de flèches : **+10 à la fin de chaque vague**, ou en acheter chez le marchand
+- capacité : 20 au départ, jusqu'à 60 avec le « Grand carquois »
 
 ### Marchand
 - il apparaît **uniquement entre deux vagues**, sur une case libre à 70-220 px du joueur, et repart quand la vague suivante commence
 - on s'approche (cercle blanc au sol) et on appuie sur **F** (bouton 3 de la manette) pour ouvrir la boutique
 - **le jeu est en pause tant que la boutique est ouverte** : le compte à rebours de la vague s'arrête aussi
-- articles :
+- deux onglets, que l'on change avec gauche / droite (bouton X de la manette)
+
+**Onglet Équipement**
 
 | Article | Prix | Effet |
 |---|---|---|
 | Épée, Lance, Marteau, Arc | 30, 55, 80, 105, 130 or (selon le niveau) | niveau +1 (maximum : 5) : **+20 % de dégâts**, **-5 % de temps de recharge** |
 | Potion de soin | 20 or | +50 PV (indisponible si la vie est pleine) |
 | Vie maximale | 60 or | +20 PV max, et les 20 PV sont ajoutés à la vie actuelle |
+| Flèches (+10) | 15 or | +10 flèches, dans la limite de la capacité (indisponible si le carquois est plein) |
+| Grand carquois | 50 or | +10 de capacité (jusqu'à 60), et +10 flèches |
 
-- les améliorations sont perdues à la fin de la partie (rejouer repart de zéro)
+**Onglet Enchantements** : 3 niveaux chacun, prix **80, 140, 200 or**. Les enchantements s'appliquent à **toutes les armes** (mêlée et arc) et se cumulent.
+
+| Enchantement | Niveau 1 | Niveau 2 | Niveau 3 |
+|---|---|---|---|
+| **Feu** | brûle 6 dégâts/s pendant 3 s | 9 dégâts/s | 12 dégâts/s |
+| **Givre** | ralentit de 30 % pendant 2 s | 45 % | 60 % |
+| **Foudre** | un éclair frappe un ennemi proche (130 px) pour 40 % des dégâts | 60 % | 80 % |
+| **Vampirisme** | rend 5 % des dégâts infligés en vie | 10 % | 15 % |
+| **Coup critique** | 10 % de chances de doubler les dégâts | 20 % | 30 % |
+
+- un ennemi brûlé devient orange, un ennemi gelé devient bleu ; l'éclair de la Foudre est tracé en jaune entre les deux ennemis
+- les enchantements et les améliorations sont perdus à la fin de la partie (rejouer repart de zéro)
 - la boutique a besoin d'une police pour s'afficher : si aucune n'est trouvée, elle reste fermée (voir plus bas)
 
 ### À venir
@@ -200,6 +220,7 @@ MonJeu/
 │   ├── Camera.hpp
 │   ├── Ennemies.hpp
 │   ├── Projectile.hpp
+│   ├── Enchantment.hpp
 │   ├── Settings.hpp
 │   ├── Menu.hpp
 │   └── Weapon.hpp
@@ -231,6 +252,7 @@ MonJeu/
 | `Map` | chargement du `.tmj`, dessin des tuiles, calque de collision |
 | `Ennemies` | trois types (goblin, araignée, orc) avec machine à états `Poursuite → Préparation → (Saut) → Récupération` |
 | `Projectile` | flèche : trajectoire droite, disparaît contre un mur ou après sa portée |
+| `Enchantment` (en-tête seul) | valeurs, prix et descriptions des 5 enchantements |
 | `Settings` | touches configurables, plein écran, zoom ; sauvegarde et lecture de `settings.json` |
 | `Menu` | liste d'entrées avec sélection (affichage et entrées gérés par `Game`) |
 
@@ -343,6 +365,23 @@ ty = id / 58          px = tx * (32 + 2)
 - Une flèche est un `Projectile` (rectangle 20×4) qui avance en ligne droite dans la direction du regard au moment du tir.
 - Elle disparaît contre un mur (`Map::isSolidAt`, hors carte compris), après 500 px, ou au premier ennemi touché (**distance au centre de l'ennemi ≤ son rayon**, test de cercle).
 - À 700 px/s et 120 FPS, une flèche avance de ~6 px par frame : pas de risque de traverser un ennemi.
+- **Munitions** : `Player::m_arrows` (20 au départ) est décrémenté à chaque tir et `tryShoot` renvoie `false` à 0. `addArrows` est plafonné à la capacité du carquois (`m_maxArrows`), que `increaseMaxArrows` agrandit jusqu'à `MAX_ARROWS_CAP` (60).
+
+### Dégâts et enchantements
+
+**Tous les dégâts du joueur passent par `Game::dealDamage`** (coups de mêlée et flèches), ce qui garantit que les enchantements s'appliquent partout. Dans l'ordre :
+
+1. **Coup critique** : tirage aléatoire (`std::mt19937`) ; en cas de succès, les dégâts sont doublés avant d'être appliqués.
+2. `Ennemies::takeDamage` (dégâts, recul, clignotement, interruption éventuelle).
+3. **Feu** : `applyBurn` — l'ennemi perd `dps × dt` de vie à chaque frame pendant 3 s. Pas de cumul : une nouvelle brûlure garde la plus forte valeur et relance la durée.
+4. **Givre** : `applySlow` — l'ennemi utilise un `dt` multiplié par le facteur de ralentissement pour **tout** ce qu'il fait (déplacement, préparation, saut, récupération). Le recul et le clignotement gardent le vrai `dt`.
+5. **Vampirisme** : le joueur regagne `dégâts × pourcentage` en vie.
+6. **Foudre** : on cherche l'ennemi vivant le plus proche de la cible (à moins de 130 px) ; il reçoit `dégâts × fraction`, sans recul, et un éclair (`Bolt`) est affiché 0,15 s. L'éclair **n'enchaîne pas** et n'applique pas les autres enchantements, pour éviter les réactions en chaîne et les boucles.
+
+- Les chiffres (dégâts de brûlure, durées, pourcentages, prix) sont tous dans `Enchantment.hpp`, qui sert aussi à générer les textes de la boutique : modifier une valeur met l'effet **et** l'affichage à jour.
+- Les niveaux hors limites sont ramenés dans `[0, 3]` (`clampLevel`).
+- Priorité des couleurs d'un ennemi : clignotement de coup, rouge (préparation), jaune (araignée vulnérable), orange (brûlure), bleu (gel), teinte normale.
+- Un ennemi tué par la brûlure laisse son or comme les autres : le test de mort est fait après la mise à jour de tous les ennemis.
 
 ### Esquive
 
@@ -447,7 +486,9 @@ Le jeu cherche une police dans l'ordre : `assets/fonts/font.ttf`, `C:/Windows/Fo
 | stats des ennemis | `Ennemies::statsFor` dans `Ennemies.cpp` |
 | composition des vagues | `Game::startWave` |
 | pauses, délais d'apparition, soin | constantes de `Game.hpp` |
-| prix de la boutique | `Game::itemCost` |
+| prix de la boutique (équipement, flèches) | `Game::itemCost` |
+| enchantements : effets, durées, prix | `Enchantment.hpp` |
+| flèches : départ, capacité maximale | `START_ARROWS` et `MAX_ARROWS_CAP` dans `Player.hpp`, `BREAK_ARROWS` dans `Game.hpp` |
 | zoom de la caméra, plein écran | menu Options (sauvegardés dans `settings.json`) ; valeur par défaut dans `Settings.hpp` |
 | touches par défaut | `Settings::resetKeys` dans `Settings.cpp` |
 
@@ -471,7 +512,8 @@ Le jeu cherche une police dans l'ordre : `assets/fonts/font.ttf`, `C:/Windows/Fo
 - carte unique codée en dur (`test.tmj`)
 - le texte, les menus et la boutique dépendent d'une police
 - les menus ne se pilotent pas à la souris ; la manette ne permet pas de choisir les touches clavier
-- l'effet d'attaque est un aplat blanc, sans animation
+- l'effet d'attaque est un aplat blanc, sans animation ; les coups critiques n'ont pas encore de retour visuel
+- les flèches ne se ramassent pas une fois tirées
 - seules les options sont sauvegardées (pas de sauvegarde de partie) ; aucun son
 - les stats sont dans le code (pas encore dans des fichiers JSON)
 
@@ -523,7 +565,9 @@ Ou lancer `run.ps1` (configure, compile et lance le jeu). Dans VS Code, **Ctrl+S
 - [x] or : drop des ennemis, ramassage avec aimant, compteur
 - [x] esquive du joueur (roulade avec invincibilité)
 - [x] états du jeu : pause (Échap), game over avec rejouer
-- [x] marchand entre les vagues : améliorations des armes et de l'arc, potion, vie maximale
+- [x] marchand entre les vagues : améliorations des armes et de l'arc, potion, vie maximale, flèches, carquois
+- [x] flèches en nombre limité (réapprovisionnées à chaque vague)
+- [x] enchantements (Feu, Givre, Foudre, Vampirisme, Coup critique), dans un onglet de la boutique
 - [x] ennemis et marchand placés automatiquement sur des cases libres
 - [x] interface en jeu : vie, armes, or, vague (texte si une police est trouvée)
 - [x] menu principal, pause, game over avec menus
