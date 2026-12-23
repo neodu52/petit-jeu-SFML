@@ -1,0 +1,14 @@
+{
+    "fullscreen": true,
+    "keys": {
+        "Attack": 40,
+        "Bow": 4,
+        "Dodge": 128,
+        "Interact": 5,
+        "MoveDown": 18,
+        "MoveLeft": 0,
+        "MoveRight": 3,
+        "MoveUp": 22
+    },
+    "zoom": 2.0
+}

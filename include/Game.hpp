@@ -10,19 +10,42 @@
 #include "Map.hpp"
 #include "Ennemies.hpp"
 #include "Projectile.hpp"
+#include "Settings.hpp"
+#include "Menu.hpp"
 
 class Game
 {
 private:
-    enum class State { Playing, Paused, GameOver };
+    enum class State { MainMenu, Playing, Paused, Shop, Options, Controls, GameOver };
     enum class WavePhase { Break, Fight };
     enum class Align { Left, Center, Right };
+    enum class MenuInput { None, Up, Down, Left, Right, Select, Back };
     struct Coin { sf::Vector2f position; int value; };
+
+    // articles du marchand : 0..2 = armes de mêlée (même numéro que dans Player), puis :
+    static constexpr int ITEM_BOW        = 3;
+    static constexpr int ITEM_POTION     = 4;
+    static constexpr int ITEM_MAX_HEALTH = 5;
+    static constexpr int SHOP_ITEM_COUNT = 6;
+
+    static constexpr const char* SETTINGS_FILE = "settings.json";
+
+    // fenêtre
+    void createWindow();                // (re)crée la fenêtre selon les options (plein écran ou non)
 
     // boucle principale
     void processEvents();
     void update(float dt);
     void render();
+
+    // menus
+    static MenuInput translateInput(const sf::Event& event);    // clavier / manette -> action de menu
+    bool isMenuState() const;
+    void handleMenuInput(MenuInput input);
+    void refreshMenus();                // met à jour les textes des menus qui affichent des valeurs
+    void openOptions(State returnTo);
+    void closeOptions();
+    void goToMainMenu();
 
     // gameplay
     void playerAttack();
@@ -31,14 +54,31 @@ private:
     void updateWaves(float dt);
     void startWave();
     void spawnEnemy(EnemyType type);
-    void restart();
+    void restart();                     // nouvelle partie
 
-    // interface
+    // placement : choisit au hasard une case libre dont la distance au joueur est dans [minDist, maxDist]
+    sf::Vector2f findFreePosition(float minDist, float maxDist, float halfSize);
+
+    // marchand
+    void placeMerchant();
+    bool nearMerchant() const;
+    void tryOpenShop();
+    int itemCost(int item) const;       // -1 si indisponible (niveau max, vie pleine)
+    std::string itemLabel(int item) const;
+    std::string itemDetail(int item) const;
+    void buyItem(int item);
+
+    // affichage
+    void drawWorld();
     void drawHud();
-    void drawOverlay(const std::string& title, const std::string& line1, const std::string& line2);
+    void drawShop();
+    void drawShade();
+    void drawTitle(const std::string& title, const std::string& subtitle = "");
+    void drawMenu(const Menu& menu, float topY, unsigned int size, float spacing);
     void drawText(const std::string& str, sf::Vector2f position, unsigned int size,
                   Align align = Align::Left, sf::Color color = sf::Color::White);
 
+    Settings m_settings;                // doit être déclaré avant m_player (qui en dépend)
     sf::RenderWindow m_window;
     Player m_player;
     Camera m_camera;
@@ -51,7 +91,16 @@ private:
     sf::Font m_font;
     bool m_fontLoaded = false;
 
-    State m_state = State::Playing;
+    // menus
+    State m_state = State::MainMenu;
+    Menu m_mainMenu;
+    Menu m_pauseMenu;
+    Menu m_gameOverMenu;
+    Menu m_optionsMenu;
+    Menu m_controlsMenu;
+    State m_optionsReturn = State::MainMenu;    // où revenir en quittant les options
+    bool m_waitingForKey = false;               // on attend la nouvelle touche à assigner
+    bool m_recreateWindow = false;              // changement de mode d'affichage demandé
 
     // vagues
     WavePhase m_phase = WavePhase::Break;
@@ -59,13 +108,19 @@ private:
     float m_phaseTimer = FIRST_BREAK;
     float m_spawnTimer = 0.f;
     std::vector<EnemyType> m_spawnQueue;
-    sf::Vector2f m_spawnPoint{600.f, 300.f};
     std::mt19937 m_rng{std::random_device{}()};
+
+    // marchand (présent seulement pendant les pauses entre les vagues)
+    bool m_merchantActive = false;
+    sf::Vector2f m_merchantPos{0.f, 0.f};
+    int m_shopSelection = 0;
+    std::string m_shopMessage;
 
     static constexpr float FIRST_BREAK = 3.f;       // pause avant la première vague
     static constexpr float BREAK_TIME  = 6.f;       // pause entre deux vagues
     static constexpr float SPAWN_DELAY = 0.8f;      // délai entre deux apparitions dans une vague
     static constexpr float BREAK_HEAL  = 30.f;      // soin à la fin d'une vague
+    static constexpr float MERCHANT_RANGE = 90.f;   // distance d'interaction avec le marchand
 
 public:
     Game();

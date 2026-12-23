@@ -2,8 +2,33 @@
 #include <algorithm>
 #include <cstdint>
 
-Player::Player() : m_speed(300.f), m_sprite(m_texture)
+namespace
 {
+    // name, shape, damage, range, arc, cooldown, knockback, offset
+    std::array<WeaponStats, Player::WEAPON_COUNT> defaultWeapons()
+    {
+        return {{
+            {"Epee",    WeaponShape::Arc,    25.f,  80.f, 160.f, 0.4f, 250.f,  0.f},
+            {"Lance",   WeaponShape::Arc,    20.f, 140.f,  30.f, 0.3f, 150.f,  0.f},
+            {"Marteau", WeaponShape::Circle, 60.f,  60.f, 360.f, 1.0f, 600.f, 70.f}
+        }};
+    }
+
+    // damage, cooldown, vitesse de la flèche, portée, recul
+    BowStats defaultBow()
+    {
+        return {15.f, 0.5f, 700.f, 500.f, 120.f};
+    }
+
+    constexpr float UPGRADE_DAMAGE_FACTOR   = 1.2f;
+    constexpr float UPGRADE_COOLDOWN_FACTOR = 0.95f;
+}
+
+Player::Player(const Settings& settings) : m_settings(settings), m_speed(300.f), m_sprite(m_texture)
+{
+    m_weapons = defaultWeapons();
+    m_bow = defaultBow();
+
     if (!m_texture.loadFromFile("assets/textures/chevalier.png"))
         std::cerr << "Texture joueur introuvable\n";
 
@@ -21,12 +46,17 @@ void Player::reset()
     m_sprite.setColor(sf::Color::White);
 
     m_facing = {0.f, -1.f};
+    m_weapons = defaultWeapons();               // les améliorations sont perdues
+    m_weaponLevel.fill(0);
+    m_bow = defaultBow();
+    m_bowLevel = 0;
     m_weaponIndex = 0;
     m_attackTimer = 0.f;
     m_attackVisualTimer = 0.f;
     m_bowTimer = 0.f;
     m_dodgeTimer = 0.f;
     m_dodgeCooldown = 0.f;
+    m_maxHealth = BASE_MAX_HEALTH;
     m_health = m_maxHealth;
     m_invincibleTimer = 0.f;
     m_gold = 0;
@@ -56,14 +86,14 @@ void Player::update(float dt, const Map& map)
 
     sf::Vector2f direction{0.f, 0.f};
 
-    // scancode = position physique sur le clavier (ZQSD sur AZERTY)
-    if (sf::Keyboard::isKeyPressed(sf::Keyboard::Scancode::W))
+    // les touches sont celles des options (par défaut ZQSD sur AZERTY : position physique du clavier)
+    if (m_settings.isPressed(Action::MoveUp))
         direction.y -= 1.f;
-    if (sf::Keyboard::isKeyPressed(sf::Keyboard::Scancode::S))
+    if (m_settings.isPressed(Action::MoveDown))
         direction.y += 1.f;
-    if (sf::Keyboard::isKeyPressed(sf::Keyboard::Scancode::A))
+    if (m_settings.isPressed(Action::MoveLeft))
         direction.x -= 1.f;
-    if (sf::Keyboard::isKeyPressed(sf::Keyboard::Scancode::D))
+    if (m_settings.isPressed(Action::MoveRight))
         direction.x += 1.f;
 
     sf::Vector2f aim{0.f, 0.f};
@@ -97,8 +127,8 @@ void Player::update(float dt, const Map& map)
 
     m_sprite.setRotation(m_facing.angle() + sf::degrees(90.f));
 
-    // esquive : Maj gauche ou bouton 1 (B sur une manette Xbox)
-    bool dodgePressed = sf::Keyboard::isKeyPressed(sf::Keyboard::Scancode::LShift)
+    // esquive : touche configurée (Maj gauche par défaut) ou bouton 1 (B sur une manette Xbox)
+    bool dodgePressed = m_settings.isPressed(Action::Dodge)
                      || (sf::Joystick::isConnected(0) && sf::Joystick::isButtonPressed(0, 1));
 
     if (dodgePressed && m_dodgeCooldown <= 0.f && m_dodgeTimer <= 0.f)
@@ -138,7 +168,7 @@ bool Player::tryAttack()
     if (m_attackTimer > 0.f || m_dodgeTimer > 0.f)
         return false;
 
-    bool pressed = sf::Keyboard::isKeyPressed(sf::Keyboard::Scancode::Space)
+    bool pressed = m_settings.isPressed(Action::Attack)
                 || sf::Mouse::isButtonPressed(sf::Mouse::Button::Left)
                 || (sf::Joystick::isConnected(0) && sf::Joystick::isButtonPressed(0, 0));
 
@@ -225,9 +255,9 @@ bool Player::tryShoot()
     if (m_bowTimer > 0.f || m_dodgeTimer > 0.f)
         return false;
 
-    // clic droit, touche E, ou bouton 2 de la manette (X sur une manette Xbox)
+    // clic droit, touche configurée (E par défaut), ou bouton 2 de la manette (X sur une manette Xbox)
     bool pressed = sf::Mouse::isButtonPressed(sf::Mouse::Button::Right)
-                || sf::Keyboard::isKeyPressed(sf::Keyboard::Scancode::E)
+                || m_settings.isPressed(Action::Bow)
                 || (sf::Joystick::isConnected(0) && sf::Joystick::isButtonPressed(0, 2));
 
     if (!pressed)
@@ -240,6 +270,49 @@ bool Player::tryShoot()
 const BowStats& Player::getBow() const
 {
     return m_bow;
+}
+
+const WeaponStats& Player::getWeaponStats(int index) const
+{
+    return m_weapons[index];
+}
+
+int Player::getWeaponLevel(int index) const
+{
+    return m_weaponLevel[index];
+}
+
+int Player::getBowLevel() const
+{
+    return m_bowLevel;
+}
+
+bool Player::upgradeWeapon(int index)
+{
+    if (index < 0 || index >= WEAPON_COUNT || m_weaponLevel[index] >= MAX_UPGRADE_LEVEL)
+        return false;
+
+    m_weaponLevel[index]++;
+    m_weapons[index].damage   *= UPGRADE_DAMAGE_FACTOR;
+    m_weapons[index].cooldown *= UPGRADE_COOLDOWN_FACTOR;
+    return true;
+}
+
+bool Player::upgradeBow()
+{
+    if (m_bowLevel >= MAX_UPGRADE_LEVEL)
+        return false;
+
+    m_bowLevel++;
+    m_bow.damage   *= UPGRADE_DAMAGE_FACTOR;
+    m_bow.cooldown *= UPGRADE_COOLDOWN_FACTOR;
+    return true;
+}
+
+void Player::increaseMaxHealth(float amount)
+{
+    m_maxHealth += amount;
+    m_health += amount;             // la vie gagnée est aussi remplie
 }
 
 void Player::takeDamage(float amount)
@@ -262,4 +335,13 @@ float Player::getHealth() const     { return m_health; }
 float Player::getMaxHealth() const  { return m_maxHealth; }
 
 void Player::addGold(int amount)    { m_gold += amount; }
+
+bool Player::spendGold(int amount)
+{
+    if (m_gold < amount)
+        return false;
+    m_gold -= amount;
+    return true;
+}
+
 int Player::getGold() const         { return m_gold; }

@@ -57,8 +57,7 @@ bool Map::loadFromFile(const std::string& path)
 
         if (layer["name"] == "collision")
         {
-            // à toi : parcourir layer["data"] et mettre m_solid[i] à true
-            // quand la valeur est différente de 0
+            // une tuile posée sur ce calque = case bloquante
             auto data = layer["data"].get<std::vector<int>>();
             for (size_t i = 0; i < data.size() ; i++)
                 if (data[i] != 0)
@@ -96,14 +95,8 @@ bool Map::isSolidRect(sf::Vector2f center, sf::Vector2f halfSize) const
 
     for (float sx : {-1.f, 1.f})
         for (float sy : {-1.f, 1.f})
-            if (isSolidAt({center.x + sx * hx, center.y + sy * hy}) || isSolidAt({center.x - sx * hx, center.y + sy * hy}))
+            if (isSolidAt({center.x + sx * hx, center.y + sy * hy}))
                 return true;
-
-    // à toi : tester les 4 coins avec isSolidAt
-    // haut-gauche : {center.x - hx, center.y - hy}
-    // haut-droite : {center.x + hx, center.y - hy}
-    // ...
-    // renvoyer true dès qu'un coin est solide, false sinon
 
     return false;
 }

@@ -26,4 +26,9 @@ public:
     bool isSolid(int x, int y) const;
     bool isSolidAt(sf::Vector2f worldPos) const;
     bool isSolidRect(sf::Vector2f center, sf::Vector2f halfSize) const;
+
+    // dimensions de la carte (en tuiles) et taille d'une tuile (en pixels)
+    int getWidth() const    { return m_width; }
+    int getHeight() const   { return m_height; }
+    int getTileSize() const { return TILE_SIZE; }
 };

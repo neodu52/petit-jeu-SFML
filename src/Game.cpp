@@ -2,9 +2,20 @@
 #include <algorithm>
 #include <cmath>
 
-Game::Game() : m_window(sf::VideoMode({1920, 1080}), "mon jeu"), m_camera(sf::Vector2f(m_window.getSize()), 2.f)
+namespace
 {
-    m_window.setFramerateLimit(120);
+    // 2.5 -> "2.5"
+    std::string oneDecimal(float value)
+    {
+        int tenths = static_cast<int>(std::lround(value * 10.f));
+        return std::to_string(tenths / 10) + "." + std::to_string(tenths % 10);
+    }
+}
+
+Game::Game() : m_player(m_settings), m_camera(sf::Vector2f(1920.f, 1080.f), 1.f)
+{
+    m_settings.load(SETTINGS_FILE);     // sinon : valeurs par défaut
+    createWindow();
 
     if (!m_goblinTexture.loadFromFile("assets/textures/gobelin.png"))
         std::cerr << "Texture gobelin introuvable\n";
@@ -24,7 +35,27 @@ Game::Game() : m_window(sf::VideoMode({1920, 1080}), "mon jeu"), m_camera(sf::Ve
         }
     }
     if (!m_fontLoaded)
-        std::cerr << "Aucune police trouvee : le texte ne sera pas affiche (ajoute assets/fonts/font.ttf)\n";
+        std::cerr << "Aucune police trouvee : menus, texte et boutique indisponibles (ajoute assets/fonts/font.ttf)\n";
+
+    m_mainMenu.setItems({"Jouer", "Options", "Quitter"});
+    m_pauseMenu.setItems({"Reprendre", "Options", "Menu principal", "Quitter"});
+    m_gameOverMenu.setItems({"Rejouer", "Menu principal", "Quitter"});
+
+    placeMerchant();        // la première partie démarre par une pause : le marchand est déjà là
+
+    // sans police, les menus seraient invisibles : on lance directement la partie
+    m_state = m_fontLoaded ? State::MainMenu : State::Playing;
+}
+
+void Game::createWindow()
+{
+    if (m_settings.fullscreen)
+        m_window.create(sf::VideoMode::getDesktopMode(), "mon jeu", sf::State::Fullscreen);
+    else
+        m_window.create(sf::VideoMode({1920, 1080}), "mon jeu", sf::Style::Titlebar | sf::Style::Close, sf::State::Windowed);
+
+    m_window.setFramerateLimit(120);
+    m_camera.setSize(sf::Vector2f(m_window.getSize()), m_settings.zoom);
 }
 
 void Game::run()
@@ -41,6 +72,185 @@ void Game::run()
     }
 }
 
+// ---------------------------------------------------------------- menus
+
+bool Game::isMenuState() const
+{
+    return m_state == State::MainMenu || m_state == State::Paused || m_state == State::GameOver
+        || m_state == State::Options  || m_state == State::Controls;
+}
+
+// Traduit un événement clavier ou manette en action de menu.
+// Les flèches et W/A/S/D (position physique) naviguent, Entrée/Espace valident, Échap revient.
+Game::MenuInput Game::translateInput(const sf::Event& event)
+{
+    using Key  = sf::Keyboard::Key;
+    using Scan = sf::Keyboard::Scancode;
+
+    if (const auto* key = event.getIf<sf::Event::KeyPressed>())
+    {
+        if (key->code == Key::Up    || key->scancode == Scan::W) return MenuInput::Up;
+        if (key->code == Key::Down  || key->scancode == Scan::S) return MenuInput::Down;
+        if (key->code == Key::Left  || key->scancode == Scan::A) return MenuInput::Left;
+        if (key->code == Key::Right || key->scancode == Scan::D) return MenuInput::Right;
+        if (key->code == Key::Enter || key->code == Key::Space)  return MenuInput::Select;
+        if (key->code == Key::Escape)                            return MenuInput::Back;
+    }
+    else if (const auto* btn = event.getIf<sf::Event::JoystickButtonPressed>())
+    {
+        // 0 : A, 1 : B, 4 et 5 : bumpers, 7 : Start (à vérifier selon la manette)
+        if (btn->button == 0) return MenuInput::Select;
+        if (btn->button == 1 || btn->button == 7) return MenuInput::Back;
+        if (btn->button == 4) return MenuInput::Up;
+        if (btn->button == 5) return MenuInput::Down;
+    }
+
+    return MenuInput::None;
+}
+
+void Game::openOptions(State returnTo)
+{
+    m_optionsReturn = returnTo;
+    m_state = State::Options;
+    m_optionsMenu.setSelected(0);
+}
+
+void Game::closeOptions()
+{
+    m_settings.save(SETTINGS_FILE);
+    m_state = m_optionsReturn;
+}
+
+void Game::goToMainMenu()
+{
+    m_state = State::MainMenu;
+    m_mainMenu.setSelected(0);
+}
+
+void Game::refreshMenus()
+{
+    m_optionsMenu.setItems({
+        std::string("Plein écran : ") + (m_settings.fullscreen ? "Oui" : "Non"),
+        "Zoom de la caméra : " + oneDecimal(m_settings.zoom),
+        "Touches",
+        "Retour"
+    });
+
+    std::vector<std::string> controls;
+    for (int i = 0; i < Settings::ACTION_COUNT; i++)
+    {
+        Action action = static_cast<Action>(i);
+        bool waiting = m_waitingForKey && m_controlsMenu.getSelected() == i;
+        controls.push_back(Settings::actionLabel(action) + " : "
+                           + (waiting ? std::string("appuie sur une touche...") : m_settings.keyName(action)));
+    }
+    controls.push_back("Réinitialiser les touches");
+    controls.push_back("Retour");
+    m_controlsMenu.setItems(controls);
+}
+
+void Game::handleMenuInput(MenuInput input)
+{
+    if (input == MenuInput::None)
+        return;
+
+    Menu* menu = nullptr;
+    switch (m_state)
+    {
+    case State::MainMenu: menu = &m_mainMenu;     break;
+    case State::Paused:   menu = &m_pauseMenu;    break;
+    case State::GameOver: menu = &m_gameOverMenu; break;
+    case State::Options:  menu = &m_optionsMenu;  break;
+    case State::Controls: menu = &m_controlsMenu; break;
+    default: return;
+    }
+
+    if (input == MenuInput::Up)   { menu->moveUp();   return; }
+    if (input == MenuInput::Down) { menu->moveDown(); return; }
+
+    const int sel = menu->getSelected();
+    const bool select = (input == MenuInput::Select);
+    const bool back   = (input == MenuInput::Back);
+
+    switch (m_state)
+    {
+    case State::MainMenu:
+        if (select)
+        {
+            if (sel == 0)      restart();
+            else if (sel == 1) openOptions(State::MainMenu);
+            else               m_window.close();
+        }
+        break;
+
+    case State::Paused:
+        if (back || (select && sel == 0))
+            m_state = State::Playing;
+        else if (select)
+        {
+            if (sel == 1)      openOptions(State::Paused);
+            else if (sel == 2) goToMainMenu();
+            else               m_window.close();
+        }
+        break;
+
+    case State::GameOver:
+        if (back)
+            goToMainMenu();
+        else if (select)
+        {
+            if (sel == 0)      restart();
+            else if (sel == 1) goToMainMenu();
+            else               m_window.close();
+        }
+        break;
+
+    case State::Options:
+        if (back || (select && sel == 3))
+            closeOptions();
+        else if (sel == 0)
+        {
+            // plein écran : Entrée, gauche ou droite basculent
+            m_settings.fullscreen = !m_settings.fullscreen;
+            m_recreateWindow = true;        // fait plus tard : on ne recrée pas la fenêtre en pleine lecture d'événements
+        }
+        else if (sel == 1)
+        {
+            // zoom : gauche/droite par pas de 0,5 ; Entrée fait défiler (utile à la manette)
+            if (input == MenuInput::Left)
+                m_settings.zoom = std::max(1.f, m_settings.zoom - 0.5f);
+            else
+            {
+                m_settings.zoom += 0.5f;
+                if (m_settings.zoom > 3.f)
+                    m_settings.zoom = (input == MenuInput::Select) ? 1.f : 3.f;
+            }
+            m_camera.setSize(sf::Vector2f(m_window.getSize()), m_settings.zoom);
+        }
+        else if (sel == 2 && select)
+        {
+            m_state = State::Controls;
+            m_controlsMenu.setSelected(0);
+        }
+        break;
+
+    case State::Controls:
+        if (back || (select && sel == Settings::ACTION_COUNT + 1))
+            m_state = State::Options;
+        else if (select)
+        {
+            if (sel < Settings::ACTION_COUNT)
+                m_waitingForKey = true;                 // la prochaine touche pressée sera assignée
+            else if (sel == Settings::ACTION_COUNT)
+                m_settings.resetKeys();
+        }
+        break;
+
+    default:
+        break;
+    }
+}
+
 // ---------------------------------------------------------------- événements
 
 void Game::processEvents()
@@ -48,72 +258,110 @@ void Game::processEvents()
     while (const std::optional event = m_window.pollEvent())
     {
         if (event->is<sf::Event::Closed>())
-            m_window.close();
-
-        else if (event->is<sf::Event::FocusLost>())
         {
-            if (m_state == State::Playing)
-                m_state = State::Paused;        // pause automatique si on quitte la fenêtre
+            m_window.close();
+            continue;
         }
 
-        else if (const auto* key = event->getIf<sf::Event::KeyPressed>())
+        if (event->is<sf::Event::FocusLost>())
+        {
+            if (m_state == State::Playing && m_fontLoaded)
+                m_state = State::Paused;        // pause automatique si on quitte la fenêtre
+            continue;
+        }
+
+        // on attend la touche à assigner : le prochain appui est pris tel quel (Échap annule)
+        if (m_waitingForKey)
+        {
+            if (const auto* key = event->getIf<sf::Event::KeyPressed>())
+            {
+                if (key->code != sf::Keyboard::Key::Escape)
+                    m_settings.rebind(static_cast<Action>(m_controlsMenu.getSelected()), key->scancode);
+                m_waitingForKey = false;
+            }
+            continue;
+        }
+
+        if (isMenuState())
+        {
+            handleMenuInput(translateInput(*event));
+            continue;
+        }
+
+        if (m_state == State::Shop)
+        {
+            if (const auto* key = event->getIf<sf::Event::KeyPressed>())
+            {
+                // flèches ou W/S (position physique : Z/S sur AZERTY) pour choisir, Entrée ou Espace pour acheter
+                if (key->code == sf::Keyboard::Key::Escape || key->scancode == m_settings.getKey(Action::Interact))
+                    m_state = State::Playing;
+                else if (key->code == sf::Keyboard::Key::Up || key->scancode == sf::Keyboard::Scancode::W)
+                    m_shopSelection = (m_shopSelection + SHOP_ITEM_COUNT - 1) % SHOP_ITEM_COUNT;
+                else if (key->code == sf::Keyboard::Key::Down || key->scancode == sf::Keyboard::Scancode::S)
+                    m_shopSelection = (m_shopSelection + 1) % SHOP_ITEM_COUNT;
+                else if (key->code == sf::Keyboard::Key::Enter || key->code == sf::Keyboard::Key::Space)
+                    buyItem(m_shopSelection);
+            }
+            else if (const auto* btn = event->getIf<sf::Event::JoystickButtonPressed>())
+            {
+                if (btn->button == 4)
+                    m_shopSelection = (m_shopSelection + SHOP_ITEM_COUNT - 1) % SHOP_ITEM_COUNT;
+                else if (btn->button == 5)
+                    m_shopSelection = (m_shopSelection + 1) % SHOP_ITEM_COUNT;
+                else if (btn->button == 0)
+                    buyItem(m_shopSelection);
+                else if (btn->button == 1 || btn->button == 3)
+                    m_state = State::Playing;
+            }
+            continue;
+        }
+
+        // m_state == Playing
+        if (const auto* key = event->getIf<sf::Event::KeyPressed>())
         {
             if (key->code == sf::Keyboard::Key::Escape)
             {
-                if (m_state == State::Playing)
+                if (m_fontLoaded)
                     m_state = State::Paused;
-                else if (m_state == State::Paused)
-                    m_state = State::Playing;
                 else
-                    m_window.close();           // game over : quitter
+                    m_window.close();           // sans police, pas de menu pause
             }
-            else if (m_state == State::Paused && key->code == sf::Keyboard::Key::Q)
-                m_window.close();
-            else if (m_state == State::GameOver && key->code == sf::Keyboard::Key::Enter)
-                restart();
-            else if (m_state == State::Playing)
-            {
-                // scancode : touches 1, 2, 3 de la rangée du haut, quelle que soit la disposition (AZERTY inclus)
-                if (key->scancode == sf::Keyboard::Scancode::Num1)
-                    m_player.selectWeapon(0);
-                else if (key->scancode == sf::Keyboard::Scancode::Num2)
-                    m_player.selectWeapon(1);
-                else if (key->scancode == sf::Keyboard::Scancode::Num3)
-                    m_player.selectWeapon(2);
-            }
+            // scancode : touches 1, 2, 3 de la rangée du haut, quelle que soit la disposition (AZERTY inclus)
+            else if (key->scancode == sf::Keyboard::Scancode::Num1)
+                m_player.selectWeapon(0);
+            else if (key->scancode == sf::Keyboard::Scancode::Num2)
+                m_player.selectWeapon(1);
+            else if (key->scancode == sf::Keyboard::Scancode::Num3)
+                m_player.selectWeapon(2);
+            else if (key->scancode == m_settings.getKey(Action::Interact))
+                tryOpenShop();
         }
-
         else if (const auto* wheel = event->getIf<sf::Event::MouseWheelScrolled>())
         {
-            if (m_state == State::Playing)
-            {
-                if (wheel->delta > 0.f)
-                    m_player.cycleWeapon(1);
-                else if (wheel->delta < 0.f)
-                    m_player.cycleWeapon(-1);
-            }
+            if (wheel->delta > 0.f)
+                m_player.cycleWeapon(1);
+            else if (wheel->delta < 0.f)
+                m_player.cycleWeapon(-1);
         }
-
         else if (const auto* btn = event->getIf<sf::Event::JoystickButtonPressed>())
         {
-            // 4 et 5 : souvent LB et RB / 7 : Start / 0 : A (à vérifier selon la manette)
-            if (btn->button == 7)
-            {
-                if (m_state == State::Playing)
-                    m_state = State::Paused;
-                else if (m_state == State::Paused)
-                    m_state = State::Playing;
-            }
-            else if (m_state == State::GameOver && btn->button == 0)
-                restart();
-            else if (m_state == State::Playing)
-            {
-                if (btn->button == 4)
-                    m_player.cycleWeapon(-1);
-                else if (btn->button == 5)
-                    m_player.cycleWeapon(1);
-            }
+            // 3 : Y / 4 et 5 : LB et RB / 7 : Start (à vérifier selon la manette)
+            if (btn->button == 7 && m_fontLoaded)
+                m_state = State::Paused;
+            else if (btn->button == 4)
+                m_player.cycleWeapon(-1);
+            else if (btn->button == 5)
+                m_player.cycleWeapon(1);
+            else if (btn->button == 3)
+                tryOpenShop();
         }
+    }
+
+    // changement de mode d'affichage demandé dans les options (après la lecture des événements)
+    if (m_recreateWindow)
+    {
+        m_recreateWindow = false;
+        createWindow();
     }
 }
 
@@ -164,7 +412,12 @@ void Game::update(float dt)
     updateWaves(dt);
 
     if (m_player.isDead())
-        m_state = State::GameOver;
+    {
+        if (m_fontLoaded)
+            m_state = State::GameOver;
+        else
+            restart();                  // sans police, pas d'écran de game over : on relance
+    }
 }
 
 void Game::playerAttack()
@@ -256,13 +509,56 @@ void Game::updateCoins(float dt)
     }
 }
 
+// ---------------------------------------------------------------- placement
+
+sf::Vector2f Game::findFreePosition(float minDist, float maxDist, float halfSize)
+{
+    const float tile = static_cast<float>(m_map.getTileSize());
+    const sf::Vector2f playerPos = m_player.getPosition();
+
+    // si aucune case ne convient, on assouplit les contraintes pas à pas
+    struct Attempt { float minD, maxD, half; };
+    const Attempt attempts[] = {
+        {minDist, maxDist, halfSize},       // 1. ce qui était demandé
+        {0.f, 1e9f, halfSize},              // 2. n'importe quelle distance
+        {0.f, 1e9f, 8.f}                    // 3. n'importe quelle distance, avec une hitbox minuscule
+    };
+
+    for (const Attempt& a : attempts)
+    {
+        std::vector<sf::Vector2f> candidates;
+
+        for (int ty = 0; ty < m_map.getHeight(); ty++)
+        {
+            for (int tx = 0; tx < m_map.getWidth(); tx++)
+            {
+                sf::Vector2f center((tx + 0.5f) * tile, (ty + 0.5f) * tile);
+
+                if (m_map.isSolidRect(center, {a.half, a.half}))
+                    continue;               // la hitbox toucherait un mur
+
+                float d = (center - playerPos).length();
+                if (d >= a.minD && d <= a.maxD)
+                    candidates.push_back(center);
+            }
+        }
+
+        if (!candidates.empty())
+        {
+            std::uniform_int_distribution<std::size_t> pick(0, candidates.size() - 1);
+            return candidates[pick(m_rng)];
+        }
+    }
+
+    return playerPos;                       // carte entièrement bloquée : cas qui ne devrait pas arriver
+}
+
 // ---------------------------------------------------------------- vagues
 
 void Game::spawnEnemy(EnemyType type)
 {
-    // petit décalage aléatoire pour que les ennemis n'apparaissent pas pile au même pixel
-    std::uniform_real_distribution<float> jitter(-10.f, 10.f);
-    sf::Vector2f pos = m_spawnPoint + sf::Vector2f(jitter(m_rng), jitter(m_rng));
+    // case libre, à au moins 250 px du joueur ; 24 = demi-taille de l'orc, le plus gros ennemi
+    sf::Vector2f pos = findFreePosition(250.f, 1e9f, 24.f);
     m_ennemies.emplace_back(type, m_goblinTexture, pos);
 }
 
@@ -270,6 +566,7 @@ void Game::startWave()
 {
     m_wave++;
     m_spawnQueue.clear();
+    m_merchantActive = false;               // le marchand repart quand la vague commence
 
     int goblins = 3 + m_wave * 2;
     int spiders = (m_wave >= 2) ? std::min(m_wave - 1, 8) : 0;
@@ -310,6 +607,7 @@ void Game::updateWaves(float dt)
         m_phase = WavePhase::Break;
         m_phaseTimer = BREAK_TIME;
         m_player.heal(BREAK_HEAL);
+        placeMerchant();
     }
 }
 
@@ -325,18 +623,243 @@ void Game::restart()
     m_phase = WavePhase::Break;
     m_phaseTimer = FIRST_BREAK;
     m_spawnTimer = 0.f;
+    m_shopSelection = 0;
+    m_shopMessage.clear();
+    m_waitingForKey = false;
     m_state = State::Playing;
+
+    placeMerchant();
+}
+
+// ---------------------------------------------------------------- marchand
+
+void Game::placeMerchant()
+{
+    // une case libre pas trop loin du joueur : ni sur lui, ni hors de portée
+    m_merchantPos = findFreePosition(70.f, 220.f, 16.f);
+    m_merchantActive = true;
+}
+
+bool Game::nearMerchant() const
+{
+    return m_merchantActive && (m_player.getPosition() - m_merchantPos).length() <= MERCHANT_RANGE;
+}
+
+void Game::tryOpenShop()
+{
+    if (m_phase != WavePhase::Break || !nearMerchant())
+        return;
+
+    if (!m_fontLoaded)
+    {
+        std::cerr << "Boutique indisponible : aucune police chargee (ajoute assets/fonts/font.ttf)\n";
+        return;
+    }
+
+    m_state = State::Shop;          // le jeu est en pause tant que la boutique est ouverte
+    m_shopSelection = 0;
+    m_shopMessage.clear();
+}
+
+int Game::itemCost(int item) const
+{
+    if (item < Player::WEAPON_COUNT)
+    {
+        int level = m_player.getWeaponLevel(item);
+        return (level >= Player::MAX_UPGRADE_LEVEL) ? -1 : 30 + 25 * level;
+    }
+
+    if (item == ITEM_BOW)
+    {
+        int level = m_player.getBowLevel();
+        return (level >= Player::MAX_UPGRADE_LEVEL) ? -1 : 30 + 25 * level;
+    }
+
+    if (item == ITEM_POTION)
+        return (m_player.getHealth() >= m_player.getMaxHealth()) ? -1 : 20;
+
+    return 60;                      // vie maximale
+}
+
+std::string Game::itemLabel(int item) const
+{
+    const char* weaponNames[Player::WEAPON_COUNT] = {"Épée", "Lance", "Marteau"};
+
+    if (item < Player::WEAPON_COUNT)
+        return std::string(weaponNames[item]) + "  (niveau " + std::to_string(m_player.getWeaponLevel(item))
+               + "/" + std::to_string(Player::MAX_UPGRADE_LEVEL) + ")";
+
+    if (item == ITEM_BOW)
+        return "Arc  (niveau " + std::to_string(m_player.getBowLevel())
+               + "/" + std::to_string(Player::MAX_UPGRADE_LEVEL) + ")";
+
+    if (item == ITEM_POTION)
+        return "Potion de soin";
+
+    return "Vie maximale";
+}
+
+std::string Game::itemDetail(int item) const
+{
+    auto fmt = [](float v) { return std::to_string(static_cast<int>(std::lround(v))); };
+
+    if (item < Player::WEAPON_COUNT)
+    {
+        if (itemCost(item) < 0)
+            return "Niveau maximum";
+        float d = m_player.getWeaponStats(item).damage;
+        return "Dégâts " + fmt(d) + " -> " + fmt(d * 1.2f) + "   Recharge -5 %";
+    }
+
+    if (item == ITEM_BOW)
+    {
+        if (itemCost(item) < 0)
+            return "Niveau maximum";
+        float d = m_player.getBow().damage;
+        return "Dégâts " + fmt(d) + " -> " + fmt(d * 1.2f) + "   Recharge -5 %";
+    }
+
+    if (item == ITEM_POTION)
+        return (itemCost(item) < 0) ? "Votre vie est déjà pleine" : "Rend 50 points de vie";
+
+    return "Vie max " + fmt(m_player.getMaxHealth()) + " -> " + fmt(m_player.getMaxHealth() + 20.f);
+}
+
+void Game::buyItem(int item)
+{
+    int cost = itemCost(item);
+    if (cost < 0)
+    {
+        m_shopMessage = "Indisponible";
+        return;
+    }
+
+    if (!m_player.spendGold(cost))
+    {
+        m_shopMessage = "Pas assez d'or";
+        return;
+    }
+
+    if (item < Player::WEAPON_COUNT)
+        m_player.upgradeWeapon(item);
+    else if (item == ITEM_BOW)
+        m_player.upgradeBow();
+    else if (item == ITEM_POTION)
+        m_player.heal(50.f);
+    else
+        m_player.increaseMaxHealth(20.f);
+
+    m_shopMessage = "Achat effectué";
 }
 
 // ---------------------------------------------------------------- affichage
 
 void Game::render()
 {
+    refreshMenus();
     m_window.clear(sf::Color::Black);
 
-    // le monde, avec la caméra
+    sf::Vector2f screen(m_window.getSize());
+    const float cx = screen.x / 2.f;
+    const float cy = screen.y / 2.f;
+
+    // derrière le menu principal (et ses options), on montre juste la carte
+    bool mapBackground = (m_state == State::MainMenu)
+                      || ((m_state == State::Options || m_state == State::Controls) && m_optionsReturn == State::MainMenu);
+
+    if (mapBackground)
+    {
+        float tile = static_cast<float>(m_map.getTileSize());
+        m_camera.follow({m_map.getWidth() * tile / 2.f, m_map.getHeight() * tile / 2.f});
+        m_camera.apply(m_window);
+        m_map.draw(m_window);
+        m_window.setView(m_window.getDefaultView());
+    }
+    else
+    {
+        drawWorld();
+        m_window.setView(m_window.getDefaultView());     // l'interface reste fixe à l'écran
+        drawHud();
+    }
+
+    switch (m_state)
+    {
+    case State::MainMenu:
+        drawShade();
+        drawText("MON JEU", {cx, cy - 280.f}, 120, Align::Center);
+        drawText("Défends ton village", {cx, cy - 170.f}, 32, Align::Center, sf::Color(200, 200, 200));
+        drawMenu(m_mainMenu, cy - 40.f, 44, 70.f);
+        drawText("Haut / Bas : choisir     Entrée : valider", {cx, screen.y - 50.f}, 22, Align::Center, sf::Color(200, 200, 200));
+        break;
+
+    case State::Paused:
+        drawShade();
+        drawTitle("PAUSE");
+        drawMenu(m_pauseMenu, cy - 30.f, 40, 64.f);
+        break;
+
+    case State::Shop:
+        drawShop();
+        break;
+
+    case State::Options:
+        drawShade();
+        drawTitle("OPTIONS");
+        drawMenu(m_optionsMenu, cy - 60.f, 40, 70.f);
+        drawText("Haut / Bas : choisir     Gauche / Droite : modifier     Entrée : valider     Échap : retour",
+                 {cx, screen.y - 50.f}, 22, Align::Center, sf::Color(200, 200, 200));
+        break;
+
+    case State::Controls:
+        drawShade();
+        drawTitle("TOUCHES");
+        drawMenu(m_controlsMenu, cy - 300.f, 32, 54.f);
+        drawText("Entrée : changer la touche     Échap pendant la saisie : annuler     Un conflit échange les deux touches",
+                 {cx, screen.y - 50.f}, 22, Align::Center, sf::Color(200, 200, 200));
+        break;
+
+    case State::GameOver:
+        drawShade();
+        drawTitle("GAME OVER",
+                  "Vague atteinte : " + std::to_string(m_wave) + "     Or : " + std::to_string(m_player.getGold()));
+        drawMenu(m_gameOverMenu, cy + 40.f, 40, 64.f);
+        break;
+
+    case State::Playing:
+        break;
+    }
+
+    m_window.display();
+}
+
+void Game::drawWorld()
+{
     m_camera.apply(m_window);
     m_map.draw(m_window);
+
+    if (m_merchantActive)
+    {
+        // zone d'interaction, puis le marchand (silhouette provisoire en attendant un sprite)
+        sf::CircleShape ring(MERCHANT_RANGE);
+        ring.setOrigin({MERCHANT_RANGE, MERCHANT_RANGE});
+        ring.setPosition(m_merchantPos);
+        ring.setFillColor(sf::Color::Transparent);
+        ring.setOutlineThickness(2.f);
+        ring.setOutlineColor(sf::Color(255, 255, 255, 50));
+        m_window.draw(ring);
+
+        sf::RectangleShape body({22.f, 30.f});
+        body.setOrigin({11.f, 15.f});
+        body.setPosition(m_merchantPos);
+        body.setFillColor(sf::Color(150, 60, 170));
+        m_window.draw(body);
+
+        sf::CircleShape head(8.f);
+        head.setOrigin({8.f, 8.f});
+        head.setPosition(m_merchantPos + sf::Vector2f(0.f, -22.f));
+        head.setFillColor(sf::Color(230, 190, 150));
+        m_window.draw(head);
+    }
 
     sf::CircleShape coinShape(6.f);
     coinShape.setOrigin({6.f, 6.f});
@@ -353,19 +876,6 @@ void Game::render()
     for (const auto& p : m_projectiles) p.draw(m_window);
     m_player.drawAttack(m_window);
     m_player.draw(m_window);
-
-    // l'interface, fixe à l'écran
-    m_window.setView(m_window.getDefaultView());
-    drawHud();
-
-    if (m_state == State::Paused)
-        drawOverlay("PAUSE", "Échap : reprendre", "Q : quitter");
-    else if (m_state == State::GameOver)
-        drawOverlay("GAME OVER",
-                    "Vague atteinte : " + std::to_string(m_wave) + "     Or : " + std::to_string(m_player.getGold()),
-                    "Entrée : rejouer     Échap : quitter");
-
-    m_window.display();
 }
 
 void Game::drawHud()
@@ -427,27 +937,106 @@ void Game::drawHud()
     }
     drawText(waveText, {screen.x - 20.f, 20.f}, 32, Align::Right);
 
-    drawText("ZQSD : bouger   Espace / clic gauche : attaque   E / clic droit : arc   Maj : esquive   1 2 3 / molette : armes",
+    // invitation à parler au marchand
+    if (m_state == State::Playing && m_phase == WavePhase::Break && nearMerchant())
+        drawText(m_settings.keyName(Action::Interact) + " : parler au marchand",
+                 {screen.x / 2.f, screen.y - 140.f}, 32, Align::Center, sf::Color(255, 215, 0));
+
+    // rappel des commandes, construit avec les touches actuelles
+    std::string moveKeys = m_settings.keyName(Action::MoveUp) + " / " + m_settings.keyName(Action::MoveLeft) + " / "
+                         + m_settings.keyName(Action::MoveDown) + " / " + m_settings.keyName(Action::MoveRight);
+    drawText(moveKeys + " : bouger   " + m_settings.keyName(Action::Attack) + " / clic gauche : attaque   "
+             + m_settings.keyName(Action::Bow) + " / clic droit : arc   " + m_settings.keyName(Action::Dodge) + " : esquive   "
+             + "1 2 3 / molette : armes   " + m_settings.keyName(Action::Interact) + " : marchand",
              {20.f, screen.y - 40.f}, 20, Align::Left, sf::Color(200, 200, 200));
 }
 
-void Game::drawOverlay(const std::string& title, const std::string& line1, const std::string& line2)
+void Game::drawShop()
 {
     sf::Vector2f screen(m_window.getSize());
+    float cx = screen.x / 2.f;
+    float cy = screen.y / 2.f;
 
-    sf::RectangleShape shade(screen);
+    drawShade();
+
+    // panneau
+    sf::RectangleShape panel({900.f, 600.f});
+    panel.setOrigin({450.f, 300.f});
+    panel.setPosition({cx, cy});
+    panel.setFillColor(sf::Color(30, 25, 40, 245));
+    panel.setOutlineThickness(3.f);
+    panel.setOutlineColor(sf::Color(150, 60, 170));
+    m_window.draw(panel);
+
+    drawText("MARCHAND", {cx, cy - 270.f}, 48, Align::Center);
+    drawText("Or : " + std::to_string(m_player.getGold()), {cx + 420.f, cy - 265.f}, 30, Align::Right, sf::Color(255, 215, 0));
+
+    // les articles
+    const float rowHeight = 70.f;
+    const float top = cy - 200.f;
+
+    for (int i = 0; i < SHOP_ITEM_COUNT; i++)
+    {
+        float y = top + i * rowHeight;
+
+        if (i == m_shopSelection)
+        {
+            sf::RectangleShape highlight({860.f, rowHeight - 8.f});
+            highlight.setPosition({cx - 430.f, y});
+            highlight.setFillColor(sf::Color(255, 255, 255, 40));
+            m_window.draw(highlight);
+        }
+
+        int cost = itemCost(i);
+        bool affordable = (cost >= 0 && m_player.getGold() >= cost);
+
+        drawText(itemLabel(i), {cx - 410.f, y + 4.f}, 28, Align::Left);
+        drawText(itemDetail(i), {cx - 410.f, y + 36.f}, 20, Align::Left, sf::Color(180, 180, 180));
+
+        std::string price = (cost < 0) ? "--" : std::to_string(cost) + " or";
+        sf::Color priceColor = (cost < 0) ? sf::Color(120, 120, 120)
+                             : affordable ? sf::Color(255, 215, 0)
+                                          : sf::Color(220, 80, 80);     // trop cher : rouge
+        drawText(price, {cx + 410.f, y + 14.f}, 28, Align::Right, priceColor);
+    }
+
+    drawText(m_shopMessage, {cx, cy + 240.f}, 26, Align::Center, sf::Color(150, 220, 150));
+    drawText("Haut / Bas : choisir     Entrée / Espace : acheter     " + m_settings.keyName(Action::Interact) + " / Échap : fermer",
+             {cx, cy + 275.f}, 20, Align::Center, sf::Color(200, 200, 200));
+}
+
+void Game::drawShade()
+{
+    sf::RectangleShape shade(sf::Vector2f(m_window.getSize()));
     shade.setFillColor(sf::Color(0, 0, 0, 170));
     m_window.draw(shade);
+}
 
-    drawText(title, {screen.x / 2.f, screen.y / 2.f - 100.f}, 80, Align::Center);
-    drawText(line1, {screen.x / 2.f, screen.y / 2.f}, 32, Align::Center);
-    drawText(line2, {screen.x / 2.f, screen.y / 2.f + 50.f}, 32, Align::Center);
+void Game::drawTitle(const std::string& title, const std::string& subtitle)
+{
+    sf::Vector2f screen(m_window.getSize());
+    drawText(title, {screen.x / 2.f, screen.y / 2.f - 190.f}, 80, Align::Center);
+    drawText(subtitle, {screen.x / 2.f, screen.y / 2.f - 100.f}, 32, Align::Center);
+}
+
+void Game::drawMenu(const Menu& menu, float topY, unsigned int size, float spacing)
+{
+    float cx = m_window.getSize().x / 2.f;
+    const auto& items = menu.getItems();
+
+    for (int i = 0; i < menu.size(); i++)
+    {
+        bool selected = (i == menu.getSelected());
+        std::string text = selected ? "> " + items[i] + " <" : items[i];
+        sf::Color color = selected ? sf::Color(255, 215, 0) : sf::Color::White;
+        drawText(text, {cx, topY + i * spacing}, size, Align::Center, color);
+    }
 }
 
 void Game::drawText(const std::string& str, sf::Vector2f position, unsigned int size,
                     Align align, sf::Color color)
 {
-    if (!m_fontLoaded)
+    if (!m_fontLoaded || str.empty())
         return;
 
     // fromUtf8 : pour que les accents (é, ê...) s'affichent correctement

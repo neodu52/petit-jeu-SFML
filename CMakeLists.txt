@@ -24,7 +24,9 @@ add_executable(MonJeu
     src/Camera.cpp
     src/Map.cpp
     src/Ennemies.cpp
-    src/Projectile.cpp)
+    src/Projectile.cpp
+    src/Settings.cpp
+    src/Menu.cpp)
 
 target_include_directories(MonJeu PRIVATE include)
 target_link_libraries(MonJeu PRIVATE SFML::Graphics nlohmann_json::nlohmann_json)

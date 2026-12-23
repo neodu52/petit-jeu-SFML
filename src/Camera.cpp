@@ -6,6 +6,11 @@ Camera::Camera(sf::Vector2f size, float zoom)
 {
 }
 
+void Camera::setSize(sf::Vector2f windowSize, float zoom)
+{
+    m_view.setSize(windowSize / zoom);
+}
+
 void Camera::follow(sf::Vector2f target)
 {
     m_view.setCenter(target);
