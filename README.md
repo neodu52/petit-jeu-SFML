@@ -28,9 +28,10 @@ Les touches du clavier **se changent dans Options > Touches** (voir plus bas). L
 | Changer d'arme | 1, 2, 3 / molette | bumpers (boutons 4 et 5) |
 | Esquive (roulade) | Maj gauche | bouton 1 (B) |
 | Parler au marchand (entre les vagues) | F | bouton 3 (Y) |
-| Dans la boutique : choisir / changer d'onglet / acheter / fermer | haut-bas ou Z S / gauche-droite ou Q D / Entrée ou Espace / F ou Échap | bumpers / X / A / B ou Y |
+| **Frapper le marchand** : lance la vague tout de suite | attaquer (épée, lance, marteau ou flèche) quand il est à portée | idem |
+| Dans la boutique : choisir / changer d'onglet / acheter / fermer | haut-bas ou Z S / gauche-droite ou Q D / Entrée ou Espace / F ou Échap — **ou la souris** : survol et clic sur une ligne, clic sur un onglet, bouton « Fermer » ou clic droit | bumpers / X / A / B ou Y |
 | Pause | Échap (ou quitter la fenêtre) | Start (bouton 7) |
-| Menus : naviguer / valider / retour | flèches ou Z Q S D / Entrée ou Espace / Échap | bumpers / A / B ou Start |
+| Menus : naviguer / valider / retour | flèches ou Z Q S D / Entrée ou Espace / Échap — **ou la souris** : survol = sélection, clic gauche = valider, clic droit = retour | bumpers / A / B ou Start |
 | Mode éditeur (debug) | F1 | |
 | Recharger les stats (debug) | F5 | |
 
@@ -93,8 +94,9 @@ Idées pour plus tard :
 ### Marchand
 - il apparaît **uniquement entre deux vagues**, sur une case libre à 70-220 px du joueur, et repart quand la vague suivante commence
 - on s'approche (cercle blanc au sol) et on appuie sur **F** (bouton 3 de la manette) pour ouvrir la boutique
+- **frapper le marchand** (avec une arme de mêlée ou une flèche) le fait fuir et **lance immédiatement la vague suivante**, sans attendre la fin du compte à rebours. Un message s'affiche en haut de l'écran, et une indication rappelle la possibilité quand on est à côté de lui
 - **le jeu est en pause tant que la boutique est ouverte** : le compte à rebours de la vague s'arrête aussi
-- deux onglets, que l'on change avec gauche / droite (bouton X de la manette)
+- deux onglets, que l'on change avec gauche / droite (bouton X de la manette), ou en cliquant dessus
 
 **Onglet Équipement**
 
@@ -154,6 +156,7 @@ Le jeu est organisé en **états** (un `enum class State` dans `Game`). Chaque �
 
 - une petite classe `Menu` réutilisable (liste de textes avec une sélection qui boucle) : elle ne gère ni l'affichage ni les entrées, `Game` s'en charge
 - les entrées de menu sont d'abord **traduites** (clavier ou manette → Haut, Bas, Gauche, Droite, Valider, Retour), puis traitées par état : ajouter un menu ne demande pas de réécrire la gestion des entrées
+- la **souris** passe par le même chemin : survoler une entrée la sélectionne, un clic gauche envoie « Valider », un clic droit envoie « Retour ». Tous les menus (principal, pause, game over, options, touches) fonctionnent donc à la souris sans code supplémentaire par menu
 - l'interface est dessinée avec la **vue par défaut** (`window.getDefaultView()`), pour rester collée à l'écran au lieu de suivre la caméra
 - un menu a besoin d'une police (voir « Texte et police ») ; sans police, le jeu démarre directement en partie et Échap ferme la fenêtre
 
@@ -447,6 +450,18 @@ Aiguillage dans `processEvents`, dans cet ordre : fermeture de la fenêtre → p
 - **Changer de mode d'affichage** : `RenderWindow::create` est appelé *après* la boucle d'événements (`m_recreateWindow`), jamais pendant la lecture de la file. La caméra est ensuite redimensionnée (`Camera::setSize`).
 - La fenêtre en mode fenêtré n'est **pas redimensionnable** (`Titlebar | Close`) : l'interface est calculée à partir de la taille de la fenêtre, et une vue étirée la déformerait. En plein écran, la zone de monde visible dépend de la résolution de l'écran (même zoom, plus de pixels = plus de carte visible).
 
+### Souris
+
+- Les coordonnées d'un événement souris sont en pixels de la fenêtre ; elles sont converties avec `mapPixelToCoords(position, getDefaultView())` pour être dans le même repère que l'interface (qui est dessinée avec la vue par défaut).
+- **Menus** : `menuLayout()` donne la position, la taille de texte et l'espacement du menu de l'état courant. `drawMenu` (affichage) et `menuItemAt` (détection du clic) utilisent **la même mise en page**, ce qui garantit que la zone cliquable correspond à ce qui est dessiné. La zone d'une entrée est un rectangle de 700 px de large, un peu plus haut que le texte, et l'entrée sélectionnée est mise en valeur par un bandeau.
+- **Boutique** : `shopRowRect`, `shopTabRect` et `shopCloseRect` définissent les zones cliquables et servent aussi à dessiner. Survol d'une ligne = sélection, clic = achat, clic sur un onglet = changement d'onglet, clic sur « Fermer » ou clic droit = fermeture.
+- Pendant la saisie d'une touche (options), un clic annule la saisie.
+- **Verrou d'attaque** : la souris sert aussi à attaquer (clic gauche) et à tirer (clic droit). Sans précaution, cliquer sur « Reprendre » ou « Fermer » donnerait un coup involontaire dès le retour au jeu, et pourrait frapper le marchand (donc lancer la vague). À la première image qui suit un menu ou la boutique, `Game` pose donc `m_inputLock` : les attaques sont ignorées tant que les touches d'attaque et de tir, les boutons de souris et les boutons de manette concernés restent enfoncés. Le joueur peut se déplacer normalement pendant ce temps.
+
+### Marchand frappable
+
+`Game::playerAttack` utilise une seule fonction de test de zone (`inZone`, arc ou cercle selon l'arme) pour **les ennemis et le marchand**. Si le marchand est présent (phase de pause) et se trouve dans la zone, `hitMerchant` appelle `startWave` : la vague commence tout de suite, le marchand disparaît, et un message temporaire (`m_notice`, 2,5 s) s'affiche. Les flèches font de même quand elles passent à moins de 20 px de lui. Les enchantements ne s'appliquent pas au marchand.
+
 ### Touches configurables
 
 - `Settings` associe chaque `Action` à un `Scancode` (position physique de la touche, donc indépendant de la disposition AZERTY ou QWERTY). Défauts : W A S D (Z Q S D en AZERTY), Espace, E, Maj gauche, F.
@@ -511,7 +526,8 @@ Le jeu cherche une police dans l'ordre : `assets/fonts/font.ttf`, `C:/Windows/Fo
 - pas de collision entre ennemis ; poursuite directe (un ennemi peut rester coincé derrière un mur, un A* est prévu)
 - carte unique codée en dur (`test.tmj`)
 - le texte, les menus et la boutique dépendent d'une police
-- les menus ne se pilotent pas à la souris ; la manette ne permet pas de choisir les touches clavier
+- le marchand peut être frappé par accident en passant près de lui avec l'arme en main
+- la manette ne permet pas de choisir les touches clavier ; la molette de la souris ne fait pas défiler les menus
 - l'effet d'attaque est un aplat blanc, sans animation ; les coups critiques n'ont pas encore de retour visuel
 - les flèches ne se ramassent pas une fois tirées
 - seules les options sont sauvegardées (pas de sauvegarde de partie) ; aucun son
@@ -570,7 +586,9 @@ Ou lancer `run.ps1` (configure, compile et lance le jeu). Dans VS Code, **Ctrl+S
 - [x] enchantements (Feu, Givre, Foudre, Vampirisme, Coup critique), dans un onglet de la boutique
 - [x] ennemis et marchand placés automatiquement sur des cases libres
 - [x] interface en jeu : vie, armes, or, vague (texte si une police est trouvée)
-- [x] menu principal, pause, game over avec menus
+- [x] menu principal, pause, game over avec menus, utilisables à la souris
+- [x] boutique cliquable (lignes, onglets, bouton Fermer)
+- [x] frapper le marchand lance la vague suivante immédiatement
 - [x] options : plein écran, zoom ; touches du clavier configurables ; sauvegarde dans `settings.json`
 
 ### En cours
@@ -585,7 +603,7 @@ Ou lancer `run.ps1` (configure, compile et lance le jeu). Dans VS Code, **Ctrl+S
 5. sons (et réglage du volume dans les options), cinématiques
 6. pathfinding (A*) pour éviter que les ennemis se coincent derrière les murs
 7. village à défendre (barre de vie du village, ennemis qui le ciblent)
-8. menus à la souris, choix des touches de la manette
+8. choix des touches de la manette, molette dans les menus
 
 > Toutes les stats (armes, arc, ennemis, vagues) sont aujourd'hui dans le code. Les passer dans des fichiers JSON avec rechargement à chaud (F5) rendra l'équilibrage beaucoup plus rapide.
 

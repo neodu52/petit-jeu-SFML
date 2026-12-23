@@ -22,6 +22,7 @@ private:
     enum class Align { Left, Center, Right };
     enum class MenuInput { None, Up, Down, Left, Right, Select, Back };
     struct Coin { sf::Vector2f position; int value; };
+    struct MenuLayout { float topY; unsigned int size; float spacing; };   // position et taille d'un menu à l'écran
     struct Bolt { sf::Vector2f from; sf::Vector2f to; float timer; };      // éclair de l'enchantement Foudre
 
     // onglet 0 de la boutique, "Équipement" : 0..2 = armes de mêlée (même numéro que dans Player), puis :
@@ -46,6 +47,10 @@ private:
     // menus
     static MenuInput translateInput(const sf::Event& event);    // clavier / manette -> action de menu
     bool isMenuState() const;
+    Menu* currentMenu();                            // le menu de l'état courant (nullptr si l'état n'a pas de menu)
+    MenuLayout menuLayout() const;                  // où le menu de l'état courant est dessiné
+    int menuItemAt(sf::Vector2f point);             // numéro de l'entrée sous un point de l'écran, -1 si aucune
+    void handleMenuMouse(const sf::Event& event);   // survol = sélection, clic gauche = valider, clic droit = retour
     void handleMenuInput(MenuInput input);
     void refreshMenus();                // met à jour les textes des menus qui affichent des valeurs
     void openOptions(State returnTo);
@@ -54,6 +59,8 @@ private:
 
     // gameplay
     void playerAttack();
+    bool attackInputHeld() const;                   // une touche d'attaque ou de tir est-elle enfoncée ?
+    sf::Vector2f mousePosition() const;             // position de la souris dans le repère de l'interface
     void updateProjectiles(float dt);
     void updateCoins(float dt);
     void updateWaves(float dt);
@@ -71,6 +78,11 @@ private:
     void placeMerchant();
     bool nearMerchant() const;
     void tryOpenShop();
+    void handleShopMouse(const sf::Event& event);
+    sf::FloatRect shopRowRect(int index) const;     // zones cliquables de la boutique (aussi utilisées pour l'affichage)
+    sf::FloatRect shopTabRect(int tab) const;
+    sf::FloatRect shopCloseRect() const;
+    void hitMerchant();                             // le marchand est frappé : la vague suivante démarre
     int shopItemCount() const;          // dépend de l'onglet ouvert
     int itemCost(int item) const;       // -1 si indisponible (niveau max, vie pleine)
     std::string itemLabel(int item) const;
@@ -87,7 +99,7 @@ private:
     void drawShop();
     void drawShade();
     void drawTitle(const std::string& title, const std::string& subtitle = "");
-    void drawMenu(const Menu& menu, float topY, unsigned int size, float spacing);
+    void drawMenu(const Menu& menu, const MenuLayout& layout);
     void drawText(const std::string& str, sf::Vector2f position, unsigned int size,
                   Align align = Align::Left, sf::Color color = sf::Color::White);
 
@@ -115,6 +127,15 @@ private:
     State m_optionsReturn = State::MainMenu;    // où revenir en quittant les options
     bool m_waitingForKey = false;               // on attend la nouvelle touche à assigner
     bool m_recreateWindow = false;              // changement de mode d'affichage demandé
+
+    // après un menu, la boutique ou un clic : on ignore l'attaque tant que ses touches restent enfoncées
+    // (sinon cliquer sur « Reprendre » ou « Fermer » donnerait un coup involontaire, et pourrait frapper le marchand)
+    bool m_wasPlaying = false;
+    bool m_inputLock = false;
+
+    // message temporaire affiché en haut de l'écran
+    std::string m_notice;
+    float m_noticeTimer = 0.f;
 
     // vagues
     WavePhase m_phase = WavePhase::Break;

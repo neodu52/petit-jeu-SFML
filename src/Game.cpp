@@ -109,6 +109,89 @@ Game::MenuInput Game::translateInput(const sf::Event& event)
     return MenuInput::None;
 }
 
+Menu* Game::currentMenu()
+{
+    switch (m_state)
+    {
+    case State::MainMenu: return &m_mainMenu;
+    case State::Paused:   return &m_pauseMenu;
+    case State::GameOver: return &m_gameOverMenu;
+    case State::Options:  return &m_optionsMenu;
+    case State::Controls: return &m_controlsMenu;
+    default:              return nullptr;
+    }
+}
+
+// L'affichage (drawMenu) et la détection de la souris (menuItemAt) utilisent la même mise en page.
+Game::MenuLayout Game::menuLayout() const
+{
+    float cy = m_window.getSize().y / 2.f;
+
+    switch (m_state)
+    {
+    case State::MainMenu: return {cy - 40.f, 44, 70.f};
+    case State::Paused:   return {cy - 30.f, 40, 64.f};
+    case State::Options:  return {cy - 60.f, 40, 70.f};
+    case State::Controls: return {cy - 300.f, 32, 54.f};
+    case State::GameOver: return {cy + 40.f, 40, 64.f};
+    default:              return {0.f, 0, 0.f};
+    }
+}
+
+sf::Vector2f Game::mousePosition() const
+{
+    // la vue par défaut de l'interface : un pixel de la fenêtre = une unité
+    return m_window.mapPixelToCoords(sf::Mouse::getPosition(m_window), m_window.getDefaultView());
+}
+
+int Game::menuItemAt(sf::Vector2f point)
+{
+    Menu* menu = currentMenu();
+    if (!menu)
+        return -1;
+
+    MenuLayout layout = menuLayout();
+    float cx = m_window.getSize().x / 2.f;
+
+    for (int i = 0; i < menu->size(); i++)
+    {
+        // zone cliquable de l'entrée : un peu plus grande que le texte, pour ne pas viser au pixel
+        sf::FloatRect row({cx - 350.f, layout.topY + i * layout.spacing - 8.f}, {700.f, layout.size + 16.f});
+        if (row.contains(point))
+            return i;
+    }
+    return -1;
+}
+
+void Game::handleMenuMouse(const sf::Event& event)
+{
+    Menu* menu = currentMenu();
+    if (!menu)
+        return;
+
+    if (const auto* move = event.getIf<sf::Event::MouseMoved>())
+    {
+        // survoler une entrée la sélectionne
+        int i = menuItemAt(m_window.mapPixelToCoords(move->position, m_window.getDefaultView()));
+        if (i >= 0)
+            menu->setSelected(i);
+    }
+    else if (const auto* press = event.getIf<sf::Event::MouseButtonPressed>())
+    {
+        if (press->button == sf::Mouse::Button::Right)
+            handleMenuInput(MenuInput::Back);
+        else if (press->button == sf::Mouse::Button::Left)
+        {
+            int i = menuItemAt(m_window.mapPixelToCoords(press->position, m_window.getDefaultView()));
+            if (i >= 0)
+            {
+                menu->setSelected(i);
+                handleMenuInput(MenuInput::Select);
+            }
+        }
+    }
+}
+
 void Game::openOptions(State returnTo)
 {
     m_optionsReturn = returnTo;
@@ -280,12 +363,15 @@ void Game::processEvents()
                     m_settings.rebind(static_cast<Action>(m_controlsMenu.getSelected()), key->scancode);
                 m_waitingForKey = false;
             }
+            else if (event->is<sf::Event::MouseButtonPressed>())
+                m_waitingForKey = false;            // un clic annule la saisie
             continue;
         }
 
         if (isMenuState())
         {
-            handleMenuInput(translateInput(*event));
+            handleMenuInput(translateInput(*event));    // clavier et manette
+            handleMenuMouse(*event);                    // souris
             continue;
         }
 
@@ -344,6 +430,8 @@ void Game::processEvents()
                 else if (btn->button == 1 || btn->button == 3)
                     m_state = State::Playing;
             }
+            else
+                handleShopMouse(*event);
             continue;
         }
 
@@ -401,16 +489,31 @@ void Game::processEvents()
 void Game::update(float dt)
 {
     if (m_state != State::Playing)
+    {
+        m_wasPlaying = false;
         return;
+    }
+
+    // première image après un menu ou la boutique : on ignore l'attaque tant que ses touches
+    // (ou le bouton de souris utilisé pour cliquer) sont encore enfoncées
+    if (!m_wasPlaying)
+    {
+        m_wasPlaying = true;
+        m_inputLock = true;
+    }
+    if (m_inputLock && !attackInputHeld())
+        m_inputLock = false;
+
+    m_noticeTimer -= dt;
 
     m_player.update(dt, m_map);
     m_camera.follow(m_player.getPosition());
 
     // attaques du joueur
-    if (m_player.tryAttack())
+    if (!m_inputLock && m_player.tryAttack())
         playerAttack();
 
-    if (m_player.tryShoot())
+    if (!m_inputLock && m_player.tryShoot())
     {
         const BowStats& bow = m_player.getBow();
         sf::Vector2f dir = m_player.getFacing();
@@ -455,37 +558,39 @@ void Game::update(float dt)
 void Game::playerAttack()
 {
     const WeaponStats& w = m_player.getWeapon();
-    sf::Vector2f origin = m_player.getPosition();
-    sf::Vector2f facing = m_player.getFacing();
+    const sf::Vector2f origin = m_player.getPosition();
+    const sf::Vector2f facing = m_player.getFacing();
 
-    for (auto& e : m_ennemies)
+    // la zone d'attaque contient-elle ce point ? (même test pour les ennemis et pour le marchand)
+    auto inZone = [&](sf::Vector2f pos)
     {
-        sf::Vector2f v = e.getPosition() - origin;
+        sf::Vector2f v = pos - origin;
         float dist = v.length();
         if (dist < 0.001f)
-            continue;                   // pile sur le joueur : on ne peut pas normaliser
-
-        bool hit = false;
+            return false;                   // pile sur le joueur : on ne peut pas normaliser
 
         if (w.shape == WeaponShape::Arc)
         {
             // dans la portée ET dans l'angle d'ouverture devant le joueur
-            if (dist <= w.range)
-            {
-                float angle = std::abs(facing.angleTo(v).asDegrees());
-                hit = angle <= w.arcDegrees / 2.f;
-            }
-        }
-        else
-        {
-            // cercle centré devant le joueur
-            sf::Vector2f center = origin + facing * w.offset;
-            hit = (e.getPosition() - center).length() <= w.range;
+            if (dist > w.range)
+                return false;
+            return std::abs(facing.angleTo(v).asDegrees()) <= w.arcDegrees / 2.f;
         }
 
-        if (hit)
-            dealDamage(e, w.damage, v.normalized() * w.knockback);
+        // cercle centré devant le joueur
+        sf::Vector2f center = origin + facing * w.offset;
+        return (pos - center).length() <= w.range;
+    };
+
+    for (auto& e : m_ennemies)
+    {
+        if (inZone(e.getPosition()))
+            dealDamage(e, w.damage, (e.getPosition() - origin).normalized() * w.knockback);
     }
+
+    // frapper le marchand lance tout de suite la vague suivante
+    if (m_merchantActive && m_phase == WavePhase::Break && inZone(m_merchantPos))
+        hitMerchant();
 }
 
 void Game::updateProjectiles(float dt)
@@ -495,6 +600,14 @@ void Game::updateProjectiles(float dt)
         p.update(dt, m_map);
         if (!p.isAlive())
             continue;
+
+        // une flèche qui touche le marchand lance aussi la vague
+        if (m_merchantActive && m_phase == WavePhase::Break && (p.getPosition() - m_merchantPos).length() <= 20.f)
+        {
+            p.kill();
+            hitMerchant();
+            continue;
+        }
 
         for (auto& e : m_ennemies)
         {
@@ -758,6 +871,99 @@ void Game::tryOpenShop()
     m_shopMessage.clear();
 }
 
+bool Game::attackInputHeld() const
+{
+    return m_settings.isPressed(Action::Attack) || m_settings.isPressed(Action::Bow)
+        || sf::Mouse::isButtonPressed(sf::Mouse::Button::Left)
+        || sf::Mouse::isButtonPressed(sf::Mouse::Button::Right)
+        || (sf::Joystick::isConnected(0) && (sf::Joystick::isButtonPressed(0, 0) || sf::Joystick::isButtonPressed(0, 2)));
+}
+
+void Game::hitMerchant()
+{
+    if (!m_merchantActive || m_phase != WavePhase::Break)
+        return;
+
+    startWave();                    // le marchand repart (m_merchantActive passe à false) et la vague commence
+    m_notice = "Le marchand s'enfuit ! La vague " + std::to_string(m_wave) + " commence";
+    m_noticeTimer = 2.5f;
+}
+
+// Zones cliquables de la boutique : les mêmes valeurs servent à l'affichage (drawShop)
+sf::FloatRect Game::shopRowRect(int index) const
+{
+    sf::Vector2f screen(m_window.getSize());
+    return sf::FloatRect({screen.x / 2.f - 430.f, screen.y / 2.f - 185.f + index * 62.f}, {860.f, 56.f});
+}
+
+sf::FloatRect Game::shopTabRect(int tab) const
+{
+    sf::Vector2f screen(m_window.getSize());
+    float x = screen.x / 2.f + (tab == 0 ? -170.f : 170.f);
+    return sf::FloatRect({x - 150.f, screen.y / 2.f - 285.f}, {300.f, 56.f});
+}
+
+sf::FloatRect Game::shopCloseRect() const
+{
+    sf::Vector2f screen(m_window.getSize());
+    return sf::FloatRect({screen.x / 2.f - 430.f, screen.y / 2.f - 335.f}, {150.f, 44.f});
+}
+
+void Game::handleShopMouse(const sf::Event& event)
+{
+    const auto* move  = event.getIf<sf::Event::MouseMoved>();
+    const auto* press = event.getIf<sf::Event::MouseButtonPressed>();
+    if (!move && !press)
+        return;
+
+    sf::Vector2f p = m_window.mapPixelToCoords(move ? move->position : press->position, m_window.getDefaultView());
+    bool leftClick = press && press->button == sf::Mouse::Button::Left;
+
+    if (press && press->button == sf::Mouse::Button::Right)
+    {
+        m_state = State::Playing;           // clic droit : fermer
+        return;
+    }
+
+    // une ligne : le survol la sélectionne, le clic l'achète
+    for (int i = 0; i < shopItemCount(); i++)
+    {
+        if (shopRowRect(i).contains(p))
+        {
+            m_shopSelection = i;
+            if (leftClick)
+            {
+                if (m_shopTab == 0)
+                    buyItem(i);
+                else
+                    buyEnchant(i);
+            }
+            return;
+        }
+    }
+
+    if (!leftClick)
+        return;
+
+    // les onglets et le bouton de fermeture
+    for (int t = 0; t < 2; t++)
+    {
+        if (shopTabRect(t).contains(p))
+        {
+            if (t != m_shopTab)
+            {
+                m_shopTab = t;
+                m_shopSelection = 0;
+                m_shopMessage.clear();
+            }
+            return;
+        }
+    }
+
+    if (shopCloseRect().contains(p))
+        m_state = State::Playing;
+}
+
 int Game::shopItemCount() const
 {
     return (m_shopTab == 0) ? EQUIP_ITEM_COUNT : Enchantment::COUNT;
@@ -964,14 +1170,14 @@ void Game::render()
         drawShade();
         drawText("MON JEU", {cx, cy - 280.f}, 120, Align::Center);
         drawText("Défends ton village", {cx, cy - 170.f}, 32, Align::Center, sf::Color(200, 200, 200));
-        drawMenu(m_mainMenu, cy - 40.f, 44, 70.f);
-        drawText("Haut / Bas : choisir     Entrée : valider", {cx, screen.y - 50.f}, 22, Align::Center, sf::Color(200, 200, 200));
+        drawMenu(m_mainMenu, menuLayout());
+        drawText("Souris, ou Haut / Bas + Entrée : choisir et valider", {cx, screen.y - 50.f}, 22, Align::Center, sf::Color(200, 200, 200));
         break;
 
     case State::Paused:
         drawShade();
         drawTitle("PAUSE");
-        drawMenu(m_pauseMenu, cy - 30.f, 40, 64.f);
+        drawMenu(m_pauseMenu, menuLayout());
         break;
 
     case State::Shop:
@@ -981,16 +1187,16 @@ void Game::render()
     case State::Options:
         drawShade();
         drawTitle("OPTIONS");
-        drawMenu(m_optionsMenu, cy - 60.f, 40, 70.f);
-        drawText("Haut / Bas : choisir     Gauche / Droite : modifier     Entrée : valider     Échap : retour",
+        drawMenu(m_optionsMenu, menuLayout());
+        drawText("Souris ou clavier : choisir     Gauche / Droite : modifier     Entrée ou clic : valider     Échap ou clic droit : retour",
                  {cx, screen.y - 50.f}, 22, Align::Center, sf::Color(200, 200, 200));
         break;
 
     case State::Controls:
         drawShade();
         drawTitle("TOUCHES");
-        drawMenu(m_controlsMenu, cy - 300.f, 32, 54.f);
-        drawText("Entrée : changer la touche     Échap pendant la saisie : annuler     Un conflit échange les deux touches",
+        drawMenu(m_controlsMenu, menuLayout());
+        drawText("Entrée ou clic : changer la touche     Échap ou clic pendant la saisie : annuler     Un conflit échange les deux touches",
                  {cx, screen.y - 50.f}, 22, Align::Center, sf::Color(200, 200, 200));
         break;
 
@@ -998,7 +1204,7 @@ void Game::render()
         drawShade();
         drawTitle("GAME OVER",
                   "Vague atteinte : " + std::to_string(m_wave) + "     Or : " + std::to_string(m_player.getGold()));
-        drawMenu(m_gameOverMenu, cy + 40.f, 40, 64.f);
+        drawMenu(m_gameOverMenu, menuLayout());
         break;
 
     case State::Playing:
@@ -1144,8 +1350,16 @@ void Game::drawHud()
 
     // invitation à parler au marchand
     if (m_state == State::Playing && m_phase == WavePhase::Break && nearMerchant())
+    {
         drawText(m_settings.keyName(Action::Interact) + " : parler au marchand",
-                 {screen.x / 2.f, screen.y - 140.f}, 32, Align::Center, sf::Color(255, 215, 0));
+                 {screen.x / 2.f, screen.y - 150.f}, 32, Align::Center, sf::Color(255, 215, 0));
+        drawText("(ou frappe-le pour lancer la vague tout de suite)",
+                 {screen.x / 2.f, screen.y - 105.f}, 22, Align::Center, sf::Color(200, 200, 200));
+    }
+
+    // message temporaire (marchand frappé...)
+    if (m_noticeTimer > 0.f)
+        drawText(m_notice, {screen.x / 2.f, 100.f}, 36, Align::Center, sf::Color(255, 215, 0));
 
     // rappel des commandes, construit avec les touches actuelles
     std::string moveKeys = m_settings.keyName(Action::MoveUp) + " / " + m_settings.keyName(Action::MoveLeft) + " / "
@@ -1161,6 +1375,7 @@ void Game::drawShop()
     sf::Vector2f screen(m_window.getSize());
     float cx = screen.x / 2.f;
     float cy = screen.y / 2.f;
+    sf::Vector2f mouse = mousePosition();
 
     drawShade();
 
@@ -1176,14 +1391,22 @@ void Game::drawShop()
     drawText("MARCHAND", {cx, cy - 335.f}, 44, Align::Center);
     drawText("Or : " + std::to_string(m_player.getGold()), {cx + 420.f, cy - 325.f}, 28, Align::Right, sf::Color(255, 215, 0));
 
+    // bouton de fermeture
+    bool closeHover = shopCloseRect().contains(mouse);
+    drawText("< Fermer", {cx - 420.f, cy - 326.f}, 26, Align::Left, closeHover ? sf::Color(255, 215, 0) : sf::Color(190, 190, 190));
+
     // onglets
     const char* tabNames[2] = {"Équipement", "Enchantements"};
     for (int t = 0; t < 2; t++)
     {
         float x = cx + (t == 0 ? -170.f : 170.f);
         bool active = (t == m_shopTab);
+        bool hover  = shopTabRect(t).contains(mouse);
 
-        drawText(tabNames[t], {x, cy - 275.f}, 30, Align::Center, active ? sf::Color(255, 215, 0) : sf::Color(140, 140, 140));
+        sf::Color color = active ? sf::Color(255, 215, 0)
+                        : hover  ? sf::Color(220, 220, 220)
+                                 : sf::Color(140, 140, 140);
+        drawText(tabNames[t], {x, cy - 275.f}, 30, Align::Center, color);
 
         if (active)
         {
@@ -1200,17 +1423,14 @@ void Game::drawShop()
              {cx, cy - 215.f}, 19, Align::Center, sf::Color(170, 170, 170));
 
     // les articles de l'onglet ouvert
-    const float rowHeight = 62.f;
-    const float top = cy - 185.f;
-
     for (int i = 0; i < shopItemCount(); i++)
     {
-        float y = top + i * rowHeight;
+        sf::FloatRect row = shopRowRect(i);
 
         if (i == m_shopSelection)
         {
-            sf::RectangleShape highlight({860.f, rowHeight - 6.f});
-            highlight.setPosition({cx - 430.f, y});
+            sf::RectangleShape highlight(row.size);
+            highlight.setPosition(row.position);
             highlight.setFillColor(sf::Color(255, 255, 255, 40));
             m_window.draw(highlight);
         }
@@ -1220,19 +1440,19 @@ void Game::drawShop()
         std::string info = (m_shopTab == 0) ? itemDetail(i)  : enchantDetail(i);
         bool affordable  = (cost >= 0 && m_player.getGold() >= cost);
 
-        drawText(name, {cx - 410.f, y + 2.f}, 26, Align::Left);
-        drawText(info, {cx - 410.f, y + 32.f}, 19, Align::Left, sf::Color(180, 180, 180));
+        drawText(name, {row.position.x + 20.f, row.position.y + 2.f}, 26, Align::Left);
+        drawText(info, {row.position.x + 20.f, row.position.y + 32.f}, 19, Align::Left, sf::Color(180, 180, 180));
 
         std::string price = (cost < 0) ? "--" : std::to_string(cost) + " or";
         sf::Color priceColor = (cost < 0) ? sf::Color(120, 120, 120)
                              : affordable ? sf::Color(255, 215, 0)
                                           : sf::Color(220, 80, 80);     // trop cher : rouge
-        drawText(price, {cx + 410.f, y + 10.f}, 26, Align::Right, priceColor);
+        drawText(price, {row.position.x + row.size.x - 20.f, row.position.y + 10.f}, 26, Align::Right, priceColor);
     }
 
     drawText(m_shopMessage, {cx, cy + 318.f}, 24, Align::Center, sf::Color(150, 220, 150));
-    drawText("Haut / Bas : choisir     Gauche / Droite : onglet     Entrée : acheter     "
-             + m_settings.keyName(Action::Interact) + " / Échap : fermer",
+    drawText("Haut / Bas ou souris : choisir     Gauche / Droite : onglet     Entrée ou clic : acheter     "
+             + m_settings.keyName(Action::Interact) + " / Échap / clic droit : fermer",
              {cx, cy + 348.f}, 19, Align::Center, sf::Color(200, 200, 200));
 }
 
@@ -1250,17 +1470,28 @@ void Game::drawTitle(const std::string& title, const std::string& subtitle)
     drawText(subtitle, {screen.x / 2.f, screen.y / 2.f - 100.f}, 32, Align::Center);
 }
 
-void Game::drawMenu(const Menu& menu, float topY, unsigned int size, float spacing)
+void Game::drawMenu(const Menu& menu, const MenuLayout& layout)
 {
     float cx = m_window.getSize().x / 2.f;
     const auto& items = menu.getItems();
 
     for (int i = 0; i < menu.size(); i++)
     {
+        float y = layout.topY + i * layout.spacing;
         bool selected = (i == menu.getSelected());
+
+        if (selected)
+        {
+            // bandeau derrière l'entrée sélectionnée (même zone que la zone cliquable)
+            sf::RectangleShape bar({700.f, layout.size + 16.f});
+            bar.setPosition({cx - 350.f, y - 8.f});
+            bar.setFillColor(sf::Color(255, 255, 255, 28));
+            m_window.draw(bar);
+        }
+
         std::string text = selected ? "> " + items[i] + " <" : items[i];
         sf::Color color = selected ? sf::Color(255, 215, 0) : sf::Color::White;
-        drawText(text, {cx, topY + i * spacing}, size, Align::Center, color);
+        drawText(text, {cx, y}, layout.size, Align::Center, color);
     }
 }
 
