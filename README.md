@@ -32,8 +32,7 @@ Les touches du clavier **se changent dans Options > Touches** (voir plus bas). L
 | Dans la boutique : choisir / changer d'onglet / acheter / fermer | haut-bas ou Z S / gauche-droite ou Q D / Entrée ou Espace / F ou Échap — **ou la souris** : survol et clic sur une ligne, clic sur un onglet, bouton « Fermer » ou clic droit | bumpers / X / A / B ou Y |
 | Pause | Échap (ou quitter la fenêtre) | Start (bouton 7) |
 | Menus : naviguer / valider / retour | flèches ou Z Q S D / Entrée ou Espace / Échap — **ou la souris** : survol = sélection, clic gauche = valider, clic droit = retour | bumpers / A / B ou Start |
-| Mode éditeur (debug) | F1 | |
-| Recharger les stats (debug) | F5 | |
+| Éditeur de niveau | F1 (aussi dans le menu principal) | |
 
 > Les axes du stick droit dépendent de la manette (`Z`/`R` ou `U`/`V`). Ils sont regroupés en constantes dans `Player.hpp`.
 
@@ -83,7 +82,7 @@ Idées pour plus tard :
 ### Vagues
 - une vague apparaît après une courte pause (3 s au lancement, 6 s ensuite)
 - composition de la vague *n* : `3 + 2n` goblins, `min(n - 1, 8)` araignées à partir de la vague 2, et un orc toutes les 5 vagues
-- les ennemis apparaissent un par un (0,8 s d'écart) sur une **case libre choisie au hasard, à au moins 250 px du joueur**
+- les ennemis apparaissent un par un (0,8 s d'écart), soit sur un **point d'apparition** posé dans l'éditeur (tiré au hasard), soit, s'il n'y en a pas, sur une **case libre choisie au hasard, à au moins 250 px du joueur**
 - la vague est finie quand tous les ennemis sont apparus et morts : le joueur récupère **30 PV et 10 flèches**, et le marchand apparaît
 
 ### Flèches
@@ -141,7 +140,8 @@ Le jeu est organisé en **états** (un `enum class State` dans `Game`). Chaque �
 | **Options** | plein écran, zoom de la caméra, touches *(fait)*. Volume : à faire avec les sons |
 | **Touches** | changer la touche de chaque action, réinitialiser *(fait)* |
 | **Game over** | résumé (vague atteinte, or), Rejouer, Menu principal, Quitter *(fait)*. Victoire à faire |
-| **Éditeur** | voir la section suivante (développement uniquement) |
+| **Éditeur** | voir « Éditeur de niveau » *(fait)* |
+| **Cinématique** | voir « Cinématiques » *(fait)* |
 
 ### Options
 
@@ -162,39 +162,187 @@ Le jeu est organisé en **états** (un `enum class State` dans `Game`). Chaque �
 
 ---
 
-## Mode éditeur
+## Éditeur de niveau
 
-Un mode de développement pour modifier des éléments **pendant que le jeu tourne**, et régler l'équilibrage sans recompiler. Activé avec **F1**, uniquement en build debug (`#ifndef NDEBUG`).
+Un éditeur intégré au jeu pour **poser des décors, des murs invisibles, des portes, des points d'apparition, des déclencheurs de cinématique et des modèles 3D**, sans toucher à la carte Tiled. Il est inclus par défaut (voir « Compilation » pour le retirer d'une version finale) et demande une police (voir « Texte et police »).
 
-En mode éditeur, le joueur et les ennemis ne sont pas mis à jour (le jeu est en pause) : on lit la souris et le clavier pour éditer.
+**Ouvrir** : entrée « Éditeur de niveau » du menu principal, ou **F1** pendant la partie. F1 ramène au jeu.
 
-### Fonctions prévues
+### Principe : la carte Tiled n'est jamais modifiée
 
-1. **Affichage de debug** : hitboxes, zones d'attaque, grille de tuiles, tuiles solides en rouge semi-transparent, FPS
-2. **Réglage des valeurs en direct** : vitesse du joueur, dégâts et cooldown des armes, vie et vitesse des ennemis
-3. **Édition de la collision** : clic gauche pour poser une case bloquante, clic droit pour l'effacer
-4. **Placement d'ennemis** à la souris pour tester un comportement
-5. **Caméra libre**, détachée du joueur
+Tiled reste la source de vérité du terrain (tuiles, calque `collision`). Tout ce que l'éditeur ajoute est enregistré **à côté**, dans `assets/maps/<niveau>.level.json`. On peut donc continuer à retoucher la carte dans Tiled sans perdre le travail de l'éditeur, et inversement.
 
-### Techniques
+### Les outils (touches 1 à 8, ou boutons du panneau)
 
-- **Souris dans le monde** : `window.mapPixelToCoords(sf::Mouse::getPosition(window), vue)`, puis `floor(position / TILE_SIZE)` pour trouver la case (nécessite un accesseur sur la vue dans `Camera`, et `Map::setSolid(x, y, bool)`)
-- **Stats dans des fichiers JSON** (`assets/data/weapons.json`, `enemies.json`) lus avec nlohmann/json, avec **rechargement à chaud** sur **F5** : on modifie un chiffre dans un éditeur de texte, on appuie sur F5, c'est pris en compte
-- **Dear ImGui** (via ImGui-SFML) envisagé en dernier pour avoir de vrais panneaux (curseurs, champs de saisie). À vérifier : compatibilité de la version choisie avec SFML 3
+| Touche | Outil | Utilisation |
+|---|---|---|
+| 1 | **Cases solides** | clic gauche : rend une case solide, clic droit : la rend libre (glisser pour peindre). Se superpose à la carte Tiled |
+| 2 | **Décors (images)** | clic : poser le décor choisi ; clic sur un décor existant : le déplacer (Maj : forcer la pose à cet endroit) ; clic droit : supprimer ; **Ctrl + glisser** sur un décor : dessiner sa zone de collision |
+| 3 | **Murs invisibles** | glisser : tracer un rectangle bloquant ; clic droit : supprimer |
+| 4 | **Apparition des ennemis** | clic : ajouter un point ; clic droit : supprimer. Sans aucun point, les ennemis apparaissent sur une case libre au hasard |
+| 5 | **Portes (maisons)** | glisser : tracer la zone ; la destination se choisit dans le panneau ou avec Tab ; clic droit : supprimer |
+| 6 | **Déclencheurs de cinématique** | glisser : tracer la zone ; choisir la cinématique ; « Une seule fois » ; bouton « Tester la cinématique » |
+| 7 | **Modèles 3D** | clic : poser le modèle choisi (taille, rotation et inclinaison réglables) ; clic droit : supprimer |
+| 8 | **Départ du joueur** | clic : placer le point où le joueur arrive dans ce niveau |
 
-### Précautions
+### Commandes générales
 
-- **Tiled reste la source de vérité de la carte.** Ne pas sauvegarder depuis le jeu dans le `.tmj` (cela écraserait le travail fait dans Tiled) : écrire les modifications d'éditeur dans un fichier séparé, ou limiter l'éditeur à la collision et aux ennemis.
-- Garder l'éditeur hors de la version finale.
+| Action | Commande |
+|---|---|
+| Déplacer la vue | Z Q S D ou flèches (Maj : plus vite), ou glisser avec le **clic molette** |
+| Zoom | molette (de x0,25 à x4) |
+| Grille + magnétisme (8 px) | G |
+| Choix suivant / précédent (décor, modèle, destination, cinématique) | Tab / Maj + Tab |
+| Recharger les images et les modèles du disque | R |
+| **Sauvegarder** | Ctrl + S |
+| **Annuler** | Ctrl + Z (jusqu'à 60 actions) |
+| Niveau précédent / suivant | PageUp / PageDown, ou boutons < > du panneau |
+| Quitter l'éditeur | F1 |
 
-### Ordre de réalisation
+La vue de l'éditeur montre : les cases solides (rouge), les murs invisibles (bleu), la collision de chaque décor (orange), les points d'apparition (vert), les portes (violet, avec leur destination), les déclencheurs (cyan), les modèles 3D (cercle jaune) et le départ du joueur (croix blanche). Un astérisque `*` à côté de « ÉDITEUR » signale des modifications non sauvegardées.
 
-1. `enum Mode { Jeu, Editeur }`, F1 pour basculer, jeu en pause en mode éditeur
-2. affichage de debug (hitboxes, tuiles solides)
-3. souris dans le monde, pose et effacement de cases de collision
-4. stats en JSON avec rechargement à chaud (F5)
-5. placement d'ennemis à la souris
-6. Dear ImGui (optionnel)
+### Sauvegarde : rien ne se perd
+
+- **Ctrl + S** écrit `assets/maps/<niveau>.level.json` (et `assets/props/props.json` si les définitions de décors ont changé).
+- L'écriture est **atomique** : le fichier est d'abord écrit dans un `.tmp`, puis remplace l'ancien. Un plantage ou une coupure pendant l'écriture ne laisse jamais un fichier à moitié écrit.
+- Avant chaque remplacement, l'ancienne version est copiée en **`.bak`** (par exemple `test.level.json.bak`). Pour revenir en arrière : supprimer le fichier abîmé et retirer le `.bak` de son nom.
+- **Sauvegarde automatique** en quittant l'éditeur (F1), en changeant de niveau depuis l'éditeur, et en créant un intérieur.
+- Un fichier de niveau abîmé ou incomplet n'empêche pas le jeu de démarrer : les entrées valides sont lues, les autres ignorées.
+- **Annuler** (Ctrl + Z) couvre tout ce qui est posé dans le niveau, mais pas les réglages des définitions de décors (collision, échelle, premier plan) : ceux-ci se refont à la main.
+
+### Décors (images)
+
+Un décor est une image posée **par-dessus le terrain**, indépendamment des tuiles, avec **sa propre collision**.
+
+1. Déposer une image (`.png`, `.jpg`, `.bmp` ou `.tga`) dans **`assets/props/`**, par exemple `puits.png`.
+2. Dans l'éditeur, appuyer sur **R** : l'image apparaît dans la liste de l'outil Décors. Pas besoin de recompiler ni de relancer.
+3. Elle reçoit automatiquement une définition : échelle 1, **point d'ancrage au milieu du bas de l'image** (c'est le point posé sur la carte, donc « au sol »), collision = le bas de l'image (80 % de la largeur, 30 % de la hauteur).
+4. Pour ajuster : **Ctrl + glisser** sur un décor posé dessine sa zone de collision exacte ; le panneau permet de désactiver la collision, de passer le décor « au premier plan » (toujours dessiné devant le joueur, par exemple des cimes d'arbres) ou de changer l'échelle.
+
+La définition est partagée par **tous les exemplaires** du décor : régler la collision d'une maison la règle pour toutes les maisons. Les définitions sont dans `assets/props/props.json`.
+
+**Profondeur** : un décor est dessiné derrière le joueur si son point d'ancrage est plus haut à l'écran que lui, devant sinon. Le joueur passe donc *derrière* une maison ou un arbre quand il remonte, et *devant* quand il descend. C'est ce qui fera fonctionner la vue 3/4.
+
+Quatre décors d'exemple sont fournis : `house`, `tree`, `rock`, `barrel`.
+
+---
+
+## Maisons et intérieurs
+
+Les maisons du village peuvent avoir un **intérieur** : un autre niveau, relié par une porte. Le système est prêt à l'emploi, il ne reste qu'à décorer.
+
+### Créer une maison, pas à pas
+
+1. **Poser la maison** au village avec l'outil Décors (`house`).
+2. Cliquer sur **« Nouvel intérieur (modèle) »** dans le panneau. L'éditeur crée `interior_1` (puis `interior_2`...) en copiant le modèle `assets/maps/interior_template.tmj` (14 × 10 cases), avec un point de départ et une **porte de sortie** déjà placés, puis ouvre ce niveau.
+3. **Peindre l'intérieur dans Tiled** : ouvrir `assets/maps/interior_1.tmj`. Le modèle utilise des tuiles provisoires : repeindre le sol et les murs. Le calque `collision` entoure déjà la pièce.
+4. Revenir dans l'éditeur pour **meubler** la pièce avec des décors, ajouter des murs invisibles, déplacer le départ du joueur ou la porte de sortie.
+5. Retourner au village (PageUp / PageDown), choisir l'outil **Portes**, sélectionner la destination `interior_1`, et **tracer la zone devant la porte de la maison**.
+6. En jeu : se placer dans la zone et appuyer sur la touche **Interaction** (F par défaut) : fondu au noir, chargement, fondu retour. La porte de sortie (destination `@back`) ramène le joueur devant la porte par laquelle il est entré.
+
+### Règles
+
+- Les portes ne s'ouvrent **qu'entre deux vagues** (« Les portes sont verrouillées pendant la vague » sinon). Dans une maison, elles servent toujours à sortir.
+- Pendant que le joueur est dans une maison, **la vague est en pause** ; elle reprend quand il ressort. Il n'y a ni ennemi ni marchand dans une maison.
+- Le joueur arrive au **point de départ** du niveau d'arrivée (réglable avec l'outil « Départ du joueur »).
+- Les maisons peuvent s'imbriquer (une porte dans un intérieur peut mener ailleurs) : le jeu garde la liste des niveaux traversés.
+- Une porte vers un niveau inexistant affiche « Cette porte ne mène nulle part » au lieu de planter.
+
+---
+
+## Modèles 3D
+
+Le jeu peut afficher des modèles 3D (fichiers Wavefront **`.obj`**) sur la carte : cristaux, orbes, **sorts vus du dessus**, objets qui tournent...
+
+1. Déposer le fichier dans **`assets/models/`** et appuyer sur **R** dans l'éditeur.
+2. Outil **Modèles 3D** : choisir le modèle, régler **taille** (en pixels), **rotation** (degrés par seconde) et **inclinaison** de la vue (90° = vu exactement du dessus), puis cliquer pour le poser.
+
+Trois modèles d'exemple : `crystal`, `pyramid`, `orb`.
+
+**Comment c'est dessiné** : il n'y a pas d'OpenGL. Chaque triangle est projeté par le code, éclairé (lumière directionnelle), trié du plus loin au plus proche, puis dessiné avec les primitives de SFML. Cela convient aux modèles légers (quelques centaines de triangles). Le modèle est recentré et ramené à un rayon de 1 au chargement, donc la taille ne dépend pas de l'unité utilisée dans le logiciel de modélisation. Seuls les sommets (`v`) et les faces (`f`, polygones découpés en triangles) sont lus : ni textures, ni couleurs, ni matériaux. La couleur est un réglage du jeu.
+
+**Utiliser un modèle dans un sort (plus tard)** :
+
+```cpp
+const Model3D* orb = m_models.get("orb");
+orb->draw(m_window, position, 24.f /*rayon px*/, angleDeg, 90.f /*vue du dessus*/, sf::Color(255, 120, 40));
+```
+
+---
+
+## Cinématiques
+
+Une cinématique est une suite d'étapes décrite dans un fichier JSON, dans **`assets/cinematics/<nom>.json`**. Aucun code à écrire.
+
+```json
+{
+  "skippable": true,
+  "steps": [
+    { "type": "fade",      "from": 1, "to": 0, "duration": 1.5 },
+    { "type": "letterbox", "amount": 1, "duration": 0.6 },
+    { "type": "camera",    "x": 320, "y": 240, "zoom": 1.2, "duration": 2.5 },
+    { "type": "text",      "speaker": "Narrateur", "text": "Le village dort...", "duration": 4 },
+    { "type": "sound",     "name": "horn" },
+    { "type": "shake",     "intensity": 6, "duration": 0.8 },
+    { "type": "letterbox", "amount": 0, "duration": 0.6 }
+  ]
+}
+```
+
+| Étape | Champs | Effet |
+|---|---|---|
+| `wait` | `duration` | pause |
+| `fade` | `from` (facultatif), `to`, `duration` | fondu vers ou depuis le noir (0 = rien, 1 = noir). Sans `from`, part de l'état actuel |
+| `camera` | `x`, `y`, `zoom` (facultatif), `duration` | déplace la caméra en douceur vers ce point du monde. Elle revient au joueur à la fin |
+| `text` | `speaker` (facultatif), `text`, `duration` (facultatif) | boîte de dialogue, texte « machine à écrire ». Sans durée : 0,05 s par caractère, au moins 2 s |
+| `sound` | `name` | joue `assets/sounds/<name>` |
+| `music` | `name` (`""` ou `"stop"` : coupe) | change la musique (`assets/music/<name>`) |
+| `shake` | `intensity`, `duration` | tremblement de l'écran qui s'éteint |
+| `letterbox` | `amount` (0 à 1), `duration` | bandes noires de cinéma |
+
+Les étapes se jouent l'une après l'autre ; `sound` et `music` sont instantanées. Une étape inconnue ou mal formée est ignorée avec un message dans la console.
+
+**Déclenchement** :
+- **Introduction** : « Jouer » dans le menu principal lance `intro.json` si le fichier existe (supprimer le fichier pour l'enlever).
+- **Zone** : l'outil Déclencheurs de l'éditeur pose une zone ; la cinématique se joue quand le joueur y **entre**, une seule fois ou à chaque entrée.
+- **Test** : le bouton « Tester la cinématique » du panneau, sans quitter l'éditeur.
+
+On passe une cinématique avec **Entrée**, **Espace**, **Échap**, un clic, ou A / Start à la manette (sauf si `"skippable": false`). Pendant une cinématique, le jeu est figé.
+
+Deux exemples fournis : `intro` (18 s) et `demo`.
+
+---
+
+## Son et musique
+
+Les fichiers audio se déposent dans **`assets/sounds/`** (effets) et **`assets/music/`** (musiques), en `.wav`, `.ogg`, `.flac` ou `.mp3`. Un fichier absent n'est pas une erreur : un avertissement s'écrit **une seule fois** dans la console et le jeu continue en silence.
+
+Les ressources fournies sont des **sons synthétisés provisoires** (générés par `tools/generate_assets.py`) : à remplacer par les vôtres en gardant les mêmes noms.
+
+| Fichier (`assets/sounds/`) | Quand |
+|---|---|
+| `swing` | coup d'arme de mêlée (plus aigu avec la lance, plus grave avec le marteau) |
+| `arrow` | tir à l'arc |
+| `hit` | coup porté à un ennemi (hauteur légèrement aléatoire) |
+| `death` | mort d'un ennemi |
+| `hurt` | le joueur perd de la vie |
+| `dodge` | roulade |
+| `coin` | ramassage d'une pièce |
+| `buy`, `error` | achat réussi, achat impossible |
+| `horn` | début d'une vague |
+| `zap` | éclair de l'enchantement Foudre |
+| `door` | passage d'une porte |
+| `menu_move`, `menu_select` | navigation et validation dans les menus |
+| `gameover` | mort du joueur |
+
+| Fichier (`assets/music/`) | Quand |
+|---|---|
+| `village` | menus, pauses entre les vagues, intérieurs |
+| `battle` | pendant une vague |
+
+Les musiques sont lues **en boucle et en streaming** (jamais chargées entièrement en mémoire). Une cinématique peut changer ou couper la musique avec l'étape `music`. Un niveau peut avoir sa propre musique avec le champ `"music"` de son `.level.json` (à écrire à la main pour l'instant).
+
+**Volumes** : Options > Volume général, musique, effets (de 0 à 100 %, par pas de 10). Le volume réel est « général × catégorie ». Les réglages sont sauvegardés dans `settings.json`.
 
 ---
 
@@ -210,38 +358,34 @@ MonJeu/
 │   │   └── gobelin.png           // goblin
 │   │
 │   ├── maps/
-│   │   └── test.tmj              // carte Tiled (en cours, niveau1.tmj à venir)
+│   │   ├── test.tmj              // carte Tiled du village (en cours, niveau1.tmj à venir)
+│   │   ├── test.level.json       // créé par l'éditeur : décors, portes, zones... (+ .bak)
+│   │   ├── interior_template.tmj // modèle d'intérieur (14 x 10)
+│   │   └── interior_1.tmj ...    // intérieurs créés depuis l'éditeur
 │   │
+│   ├── props/                    // images de décors + props.json (définitions et collisions)
+│   ├── models/                   // modèles 3D .obj
+│   ├── cinematics/               // cinématiques .json
+│   ├── sounds/                   // effets sonores
+│   ├── music/                    // musiques
 │   ├── data/                     // weapons.json, enemies.json (prévu)
-│   │
-│   └── fonts/                    // police des menus (prévu)
+│   └── fonts/                    // font.ttf : police des menus et de l'éditeur
 │
 ├── include/
-│   ├── Game.hpp
-│   ├── Map.hpp
-│   ├── Player.hpp
-│   ├── Camera.hpp
-│   ├── Ennemies.hpp
-│   ├── Projectile.hpp
-│   ├── Enchantment.hpp
-│   ├── Settings.hpp
-│   ├── Menu.hpp
-│   └── Weapon.hpp
+│   ├── Game.hpp         Map.hpp         Player.hpp      Camera.hpp     Ennemies.hpp
+│   ├── Projectile.hpp   Enchantment.hpp Settings.hpp    Menu.hpp       Weapon.hpp
+│   ├── LevelData.hpp    PropLibrary.hpp Model3D.hpp     Cinematic.hpp
+│   └── AudioManager.hpp Editor.hpp      FileUtil.hpp
 │
 ├── src/
-│   ├── main.cpp
-│   ├── Game.cpp
-│   ├── Map.cpp
-│   ├── Player.cpp
-│   ├── Camera.cpp
-│   ├── Ennemies.cpp
-│   ├── Settings.cpp
-│   ├── Menu.cpp
-│   └── Projectile.cpp
+│   └── (un .cpp par en-tête, sauf Enchantment et Weapon qui sont des en-têtes seuls) + main.cpp
+│
+├── tools/
+│   └── generate_assets.py       // génère les ressources d'exemple (sons, décors, modèles...)
 │
 ├── CMakeLists.txt
 ├── run.ps1
-├── settings.json            // créé automatiquement (options et touches du joueur)
+├── settings.json                // créé automatiquement (options, volumes, touches)
 └── README.md
 ```
 
@@ -252,12 +396,19 @@ MonJeu/
 | `Game` | fenêtre, boucle principale (`événements → update → draw`), liste des ennemis, textures partagées |
 | `Player` | déplacement (clavier + manette), orientation, collisions, attaque |
 | `Camera` | `sf::View` qui suit le joueur |
-| `Map` | chargement du `.tmj`, dessin des tuiles, calque de collision |
+| `Map` | chargement du `.tmj`, dessin des tuiles, calque de collision, cases modifiables, zones bloquantes supplémentaires (décors) |
 | `Ennemies` | trois types (goblin, araignée, orc) avec machine à états `Poursuite → Préparation → (Saut) → Récupération` |
 | `Projectile` | flèche : trajectoire droite, disparaît contre un mur ou après sa portée |
 | `Enchantment` (en-tête seul) | valeurs, prix et descriptions des 5 enchantements |
 | `Settings` | touches configurables, plein écran, zoom ; sauvegarde et lecture de `settings.json` |
 | `Menu` | liste d'entrées avec sélection (affichage et entrées gérés par `Game`) |
+| `LevelData` | tout ce que l'éditeur ajoute à une carte (décors, murs, portes, zones, modèles) ; lecture / écriture de `.level.json` |
+| `PropLibrary` | images de décors, leurs définitions (ancrage, échelle, collision) et leur dessin |
+| `Model3D`, `ModelLibrary` | chargement d'un `.obj`, projection et dessin ; bibliothèque de modèles |
+| `Cinematic` | déroulement d'une cinématique JSON (logique pure : fondu, caméra, texte, événements) |
+| `AudioManager` | effets sonores (avec cache) et musique en streaming, volumes |
+| `Editor` | éditeur de niveau : outils, annulation, aides visuelles, panneau |
+| `FileUtil` | écriture atomique avec `.bak`, copie de fichier, liste de fichiers d'un dossier |
 
 ### Format des cartes (Tiled)
 
@@ -277,7 +428,12 @@ main ──> Game ──┬── Player          (entrées, déplacement, armes
                 ├── Camera          (sf::View qui suit le joueur, avec zoom)
                 ├── Settings        (touches, plein écran, zoom ; fichier settings.json)
                 ├── Menu x5         (principal, pause, game over, options, touches)
-                ├── Map             (tuiles, collisions)
+                ├── Map             (tuiles, collisions ; zones bloquantes des décors)
+                ├── LevelData       (décors, portes, zones... du niveau en cours)
+                ├── PropLibrary / ModelLibrary   (images et modèles 3D)
+                ├── Cinematic       (déroulement d'une cinématique)
+                ├── AudioManager    (sons et musique)
+                ├── Editor          (outils d'édition ; modifie LevelData et Map)
                 ├── Ennemies[]      (goblin / araignée / orc)
                 ├── Projectile[]    (flèches)
                 └── Coin[]          (pièces au sol)
@@ -443,8 +599,10 @@ Chaque ennemi a un `State` et un minuteur. Tous partagent la même classe, seule
 | Shop | non | choisir / acheter / fermer |
 | Options, Controls | non | navigation de menu, saisie d'une touche |
 | GameOver | non | navigation de menu |
+| Editor | non (l'éditeur a sa propre caméra) | souris et clavier de l'éditeur |
+| Cinematic | non (la cinématique se déroule seule) | passer (Entrée, Espace, Échap, clic) |
 
-Aiguillage dans `processEvents`, dans cet ordre : fermeture de la fenêtre → perte de focus → **attente d'une touche à assigner** (prioritaire, elle capte le prochain appui) → états de menu (`translateInput` puis `handleMenuInput`) → boutique → jeu.
+Aiguillage dans `processEvents`, dans cet ordre : fermeture de la fenêtre → perte de focus → éditeur → cinématique → **attente d'une touche à assigner** (prioritaire, elle capte le prochain appui) → états de menu (`translateInput` puis `handleMenuInput`) → boutique → jeu.
 
 - `restart()` réinitialise le joueur (`Player::reset()` remet aussi les armes, l'arc, la vie max et l'or à leurs valeurs de départ), vide les listes et relance la première pause. On **ne copie pas un `Player`** pour le réinitialiser : son `sf::Sprite` garde un pointeur vers la texture de l'objet d'origine.
 - **Changer de mode d'affichage** : `RenderWindow::create` est appelé *après* la boucle d'événements (`m_recreateWindow`), jamais pendant la lecture de la file. La caméra est ensuite redimensionnée (`Camera::setSize`).
@@ -491,6 +649,70 @@ Aiguillage dans `processEvents`, dans cet ordre : fermeture de la fenêtre → p
 
 Le jeu cherche une police dans l'ordre : `assets/fonts/font.ttf`, `C:/Windows/Fonts/arial.ttf`, puis une police DejaVu sous Linux. **Sans police, aucun texte ne s'affiche, la boutique ne s'ouvre pas et les menus sont désactivés** : le jeu démarre alors directement en partie (un message est écrit dans la console). Les textes UTF-8 passent par `sf::String::fromUtf8` pour que les accents s'affichent bien.
 
+### Niveaux et fichier `.level.json`
+
+Un **niveau** = une carte Tiled `assets/maps/<nom>.tmj` + un fichier optionnel `assets/maps/<nom>.level.json`. `Game::loadLevel(nom)` charge la carte, lit le `.level.json` (absent : valeurs par défaut), applique les données (`applyLevelData`), vide les ennemis, flèches et pièces (l'or resté par terre est ramassé avant, pour ne rien perdre) et prévient l'éditeur. Le village est `MAIN_LEVEL` (`"test"`, constante de `Game.hpp`).
+
+```json
+{
+  "version": 1,
+  "playerStart": [400, 300],
+  "music": "",
+  "tiles":     [ { "x": 3, "y": 4, "solid": true } ],
+  "props":     [ { "def": "house", "x": 300, "y": 200 } ],
+  "colliders": [ { "x": 10, "y": 20, "w": 30, "h": 40 } ],
+  "spawns":    [ { "x": 50, "y": 60 } ],
+  "doors":     [ { "x": 192, "y": 256, "w": 64, "h": 32, "target": "interior_1", "ax": -1, "ay": -1 } ],
+  "triggers":  [ { "x": 0, "y": 0, "w": 64, "h": 64, "cinematic": "demo", "once": true } ],
+  "models":    [ { "model": "crystal", "x": 100, "y": 100, "radius": 40, "spin": 45, "tilt": 40, "color": [200, 200, 255] } ]
+}
+```
+
+- `tiles` ne contient que les cases qui **diffèrent de la carte Tiled** (une modification qui rétablit la valeur d'origine est retirée de la liste).
+- Dans une porte, `ax` / `ay` = position d'arrivée dans le niveau cible ; `-1` = utiliser le point de départ de ce niveau. `target` vaut `"@back"` pour revenir au niveau précédent.
+- Lecture **tolérante** : une entrée mal formée est ignorée sans empêcher de lire les autres ; un fichier illisible laisse les valeurs par défaut. La lecture se fait dans un objet neuf, qui remplace le niveau seulement s'il est valide.
+- Écriture : `FileUtil::writeAtomic` (fichier `.tmp`, copie `.bak`, remplacement).
+
+### Collisions des décors
+
+`Map` possède, en plus de ses cases solides, une liste de rectangles bloquants (`m_colliders`) : les murs invisibles et la zone de collision de chaque décor posé (`PropLibrary::worldCollider` = position du décor + rectangle relatif × échelle). `applyLevelData` la reconstruit à chaque modification.
+
+- `isSolidRect` teste d'abord les 4 coins de la hitbox contre les cases (comme avant), puis **le rectangle entier contre chaque zone bloquante** (intersection de rectangles). Tester seulement les coins laisserait passer un petit obstacle entièrement contenu dans la hitbox.
+- `isSolidAt` (flèches) teste aussi les zones.
+- Joueur, ennemis, flèches, placement des ennemis et du marchand utilisent ces mêmes fonctions : **aucun code de ces classes n'a changé** pour gérer les décors.
+- Vérifié par des tests : chevauchement, hitbox collée à un décor (pas bloquée), petit obstacle dans la hitbox, glissement le long d'un mur.
+
+### Éditeur : fonctionnement interne
+
+- `Editor` ne dessine pas le monde : `Game` dessine carte, décors et modèles avec la vue de l'éditeur (`applyView`), puis l'éditeur ajoute ses aides (`drawWorldOverlay`) et son panneau (`drawUi`, vue par défaut).
+- Il agit sur les **mêmes objets que le jeu** (`LevelData`, `Map`, `PropLibrary`), par référence, donc les modifications sont visibles et jouables immédiatement (F1 pour essayer, F1 pour revenir). `Game` fournit des fonctions de rappel (`onChanged`, `onSave`, `onSwitchLevel`, `onNewInterior`, `onExit`, `onTestCinematic`) : l'éditeur ne connaît ni les niveaux ni les fichiers.
+- **Annuler** : avant chaque action, une copie complète de `LevelData` est empilée (60 maximum). Annuler remet la copie et recalcule les cases et collisions.
+- **Peinture de cases** : une modification est ajoutée ou retirée dans `LevelData::tiles` selon qu'elle diffère ou non de `Map::isBaseSolid`.
+- Le panneau est reconstruit à chaque image (`layoutUi`) à partir de l'état : la même fonction fournit les boutons pour l'affichage et pour la détection des clics.
+- Lettres des raccourcis (Ctrl+S, Ctrl+Z, G, R) lues par `code` (la lettre inscrite sur la touche, donc correct en AZERTY) ; chiffres des outils lus par `scancode` (rangée du haut, sans Maj).
+
+### Portes et changements de niveau
+
+- Une porte est une zone ; `doorAt` renvoie celle qui contient le joueur. La touche Interaction essaie d'abord `tryEnterDoor`, puis la boutique.
+- Le changement passe par une **transition** : fondu au noir (0,25 s), exécution de l'action (chargement du niveau, repositionnement du joueur), fondu retour. Le jeu est figé pendant la transition.
+- `m_levelStack` mémorise les niveaux traversés avec la position de retour (juste sous la porte d'origine). Elle est **non vide quand le joueur est dans une maison** : cela suspend `updateWaves`, masque le marchand (`merchantPresent`) et affiche « À l'intérieur » à la place du compteur de vague.
+
+### Déclencheurs
+
+Chaque image, `checkTriggers` compare les zones où se trouve le joueur à celles de l'image précédente : une cinématique part quand le joueur **entre** dans une zone, jamais tant qu'il y reste. Les déclencheurs « une seule fois » sont mémorisés (`niveau#numéro`) jusqu'à la prochaine partie.
+
+### Moteur de cinématiques
+
+`Cinematic` est de la **logique pure** (aucun dessin, aucun son), donc testable. À chaque `update(dt)` elle avance dans la liste d'étapes : les étapes instantanées s'enchaînent dans la même image, une étape qui dure consomme le temps. Elle expose son état (opacité du fondu, bandes noires, caméra, tremblement, texte visible) et une file d'événements (sons, musique) que `Game` lit avec `takeEvents`. `Game::updateCinematic` applique la caméra (`Camera::setSize` pour le zoom), joue les sons, et rétablit la caméra normale à la fin. Le texte machine à écrire est découpé en lignes **avant** d'être révélé, pour que les mots ne sautent pas de ligne pendant la frappe ; la découpe et le comptage respectent les caractères UTF-8.
+
+### Rendu 3D logiciel
+
+Pour chaque triangle : rotation autour de l'axe vertical du modèle (rotation sur lui-même), puis rotation d'inclinaison autour de l'axe horizontal (la caméra), projection orthographique (x, y), profondeur = z moyen. Les triangles sont triés du plus loin au plus proche (algorithme du peintre). L'éclairage est diffus : `0,35 + 0,65 × max(0, normale · lumière)`, avec une normale toujours orientée vers la caméra (le sens des faces dans le fichier n'est pas supposé fiable). Tout est envoyé dans un seul `sf::VertexArray` par modèle. Limite de l'algorithme du peintre : des modèles concaves très complexes peuvent avoir de rares défauts d'ordre.
+
+### Audio
+
+`AudioManager` garde un cache de `sf::SoundBuffer` (un fichier est lu une seule fois) et une liste de `sf::Sound` en cours (32 au maximum ; au-delà, les nouveaux sons sont ignorés), nettoyée à chaque image. La musique est un `sf::Music` en streaming, bouclé ; demander la musique déjà en cours ne la relance pas. La musique voulue est décidée à chaque image par `Game::updateMusic` selon l'état (menus et pause : `village`, vague en cours : `battle`, musique de niveau, cinématique : laissée à la cinématique).
+
 ### Où régler l'équilibrage
 
 | Quoi | Où |
@@ -504,7 +726,9 @@ Le jeu cherche une police dans l'ordre : `assets/fonts/font.ttf`, `C:/Windows/Fo
 | prix de la boutique (équipement, flèches) | `Game::itemCost` |
 | enchantements : effets, durées, prix | `Enchantment.hpp` |
 | flèches : départ, capacité maximale | `START_ARROWS` et `MAX_ARROWS_CAP` dans `Player.hpp`, `BREAK_ARROWS` dans `Game.hpp` |
-| zoom de la caméra, plein écran | menu Options (sauvegardés dans `settings.json`) ; valeur par défaut dans `Settings.hpp` |
+| zoom de la caméra, plein écran, volumes | menu Options (sauvegardés dans `settings.json`) ; valeurs par défaut dans `Settings.hpp` |
+| décors : collision, échelle, premier plan | éditeur (Décors), enregistré dans `assets/props/props.json` |
+| niveau du village, musiques par défaut | `MAIN_LEVEL` dans `Game.hpp`, `Game::updateMusic` |
 | touches par défaut | `Settings::resetKeys` dans `Settings.cpp` |
 
 ### Particularités de SFML 3 rencontrées
@@ -524,14 +748,20 @@ Le jeu cherche une police dans l'ordre : `assets/fonts/font.ttf`, `C:/Windows/Fo
 ### Limites connues
 
 - pas de collision entre ennemis ; poursuite directe (un ennemi peut rester coincé derrière un mur, un A* est prévu)
-- carte unique codée en dur (`test.tmj`)
-- le texte, les menus et la boutique dépendent d'une police
+- une seule couche de tuiles est dessinée (la dernière couche non `collision` du `.tmj`)
+- le texte, les menus, la boutique et l'éditeur dépendent d'une police
+- l'éditeur ne permet pas de définir la musique d'un niveau (champ `music` à écrire à la main) ni la position d'arrivée d'une porte (champs `ax` / `ay`)
+- l'annulation ne couvre pas les réglages des définitions de décors
+- les décors sont triés en profondeur par rapport au joueur seulement, pas par rapport aux ennemis
+- les modèles 3D : pas de textures ni de couleurs d'`.obj`, rendu logiciel adapté aux modèles légers
+- pas de fenêtre de sélection de fichier : les images, modèles et cinématiques se déposent dans leur dossier
 - le marchand peut être frappé par accident en passant près de lui avec l'arme en main
-- la manette ne permet pas de choisir les touches clavier ; la molette de la souris ne fait pas défiler les menus
-- l'effet d'attaque est un aplat blanc, sans animation ; les coups critiques n'ont pas encore de retour visuel
+- la manette ne permet pas de choisir les touches clavier ni de piloter l'éditeur ; la molette ne fait pas défiler les menus
+- l'effet d'attaque est un aplat blanc, sans animation ; les coups critiques n'ont pas de retour visuel
 - les flèches ne se ramassent pas une fois tirées
-- seules les options sont sauvegardées (pas de sauvegarde de partie) ; aucun son
+- seules les options sont sauvegardées (pas de sauvegarde de partie)
 - les stats sont dans le code (pas encore dans des fichiers JSON)
+- les sons et musiques fournis sont synthétisés et provisoires ; l'araignée, l'orc et le marchand n'ont pas encore de sprite
 
 ---
 
@@ -542,7 +772,8 @@ Le jeu cherche une police dans l'ordre : `assets/fonts/font.ttf`, `C:/Windows/Fo
 - CMake
 - un compilateur C++17 : MinGW (MSYS2 UCRT64) avec Ninja, ou Visual Studio Build Tools
 - Git (SFML et nlohmann/json sont téléchargés automatiquement par CMake)
-- connexion internet au premier build
+- connexion internet au premier build (plus long qu'avant : SFML compile aussi son module audio)
+- sous Linux : les bibliothèques de développement OpenAL, X11, OpenGL, udev et FreeType (sous Windows, tout est inclus)
 
 ### Commandes
 
@@ -553,6 +784,10 @@ cmake --build build
 ```
 
 Ou lancer `run.ps1` (configure, compile et lance le jeu). Dans VS Code, **Ctrl+Shift+B** exécute la tâche « Build and Run ».
+
+**Version finale sans éditeur** : `cmake -B build -G Ninja -DENABLE_EDITOR=OFF` retire l'éditeur (plus d'entrée dans le menu principal, F1 sans effet). Le reste du jeu, y compris la lecture des niveaux créés avec l'éditeur, fonctionne identiquement.
+
+Ajouter un nouveau fichier `.cpp` : l'ajouter à la liste `add_executable` du `CMakeLists.txt`, puis relancer la configuration.
 
 ### Problèmes courants
 
@@ -589,23 +824,30 @@ Ou lancer `run.ps1` (configure, compile et lance le jeu). Dans VS Code, **Ctrl+S
 - [x] menu principal, pause, game over avec menus, utilisables à la souris
 - [x] boutique cliquable (lignes, onglets, bouton Fermer)
 - [x] frapper le marchand lance la vague suivante immédiatement
-- [x] options : plein écran, zoom ; touches du clavier configurables ; sauvegarde dans `settings.json`
+- [x] options : plein écran, zoom, volumes ; touches du clavier configurables ; sauvegarde dans `settings.json`
+- [x] éditeur de niveau : cases solides, décors, murs invisibles, apparitions, portes, déclencheurs, modèles 3D, départ ; annulation ; sauvegarde atomique avec `.bak` ; sauvegarde automatique
+- [x] décors en images posés par-dessus le terrain, avec collision propre et tri en profondeur
+- [x] système de maisons : portes, intérieurs créés depuis un modèle, transitions en fondu, retour devant la porte
+- [x] modèles 3D (.obj) affichés dans le monde
+- [x] cinématiques en JSON (fondu, caméra, texte, son, tremblement, bandes noires), introduction et déclencheurs de zone
+- [x] sons et musiques (effets, boucle de musique contextuelle, volumes)
 
 ### En cours
 - [ ] carte (`niveau1.tmj`) et tileset
 - [ ] sprites de l'araignée et de l'orc (placeholders : le goblin teinté et redimensionné)
 
 ### À faire (dans cet ordre)
-1. points d'apparition multiples placés dans Tiled (couche d'objets) et plusieurs niveaux (`niveau1.tmj`, `niveau2.tmj`)
-2. collision entre ennemis (séparation) et soins / bonus au sol
-3. mode éditeur : debug, stats en JSON avec rechargement à chaud, édition de la collision
-4. animations et sprites directionnels (vue 3/4, tri par profondeur, hitbox aux pieds), sprite du marchand
-5. sons (et réglage du volume dans les options), cinématiques
+1. stats (armes, ennemis, vagues) dans des fichiers JSON avec rechargement à chaud, et affichage de debug (hitboxes, FPS) dans l'éditeur
+2. maisons : intérieurs meublés avec des personnages à qui parler (dialogues, réutilisant le moteur de cinématiques)
+3. collision entre ennemis (séparation) et soins / bonus au sol
+4. animations et sprites directionnels (vue 3/4, hitbox aux pieds), sprites de l'araignée, de l'orc et du marchand
+5. sorts utilisant les modèles 3D (projectile magique vu du dessus)
 6. pathfinding (A*) pour éviter que les ennemis se coincent derrière les murs
 7. village à défendre (barre de vie du village, ennemis qui le ciblent)
-8. choix des touches de la manette, molette dans les menus
+8. choix des touches de la manette, molette dans les menus, éditeur à la manette
+9. sauvegarde de partie
 
-> Toutes les stats (armes, arc, ennemis, vagues) sont aujourd'hui dans le code. Les passer dans des fichiers JSON avec rechargement à chaud (F5) rendra l'équilibrage beaucoup plus rapide.
+> Toutes les stats (armes, arc, ennemis, vagues) sont aujourd'hui dans le code. Les passer dans des fichiers JSON avec rechargement à chaud rendra l'équilibrage beaucoup plus rapide.
 
 ---
 

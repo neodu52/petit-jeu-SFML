@@ -1,0 +1,75 @@
+#pragma once
+#include <SFML/Graphics.hpp>
+#include <string>
+#include <vector>
+
+// Tout ce que l'éditeur ajoute à une carte Tiled. La carte (.tmj) n'est jamais modifiée :
+// ces données sont enregistrées dans un fichier à côté, "<niveau>.level.json".
+
+struct TileOverride { int x = 0; int y = 0; bool solid = false; };          // case rendue solide ou libre
+
+struct PropInstance                                                          // un décor (maison, arbre...) posé sur le terrain
+{
+    std::string def;                    // identifiant dans la bibliothèque de décors
+    sf::Vector2f position{0.f, 0.f};    // point d'ancrage du décor (en général le bas, au milieu)
+};
+
+struct Collider { sf::FloatRect rect; };                                     // mur invisible
+
+struct SpawnPoint { sf::Vector2f position{0.f, 0.f}; };                      // point d'apparition des ennemis
+
+struct Door                                                                  // zone qui mène vers un autre niveau
+{
+    sf::FloatRect zone;
+    std::string target;                 // nom d'un niveau, ou "@back" pour revenir au niveau précédent
+    sf::Vector2f arrival{-1.f, -1.f};   // où le joueur arrive ; (-1, -1) = point de départ du niveau cible
+};
+
+struct Trigger                                                               // zone qui déclenche une cinématique
+{
+    sf::FloatRect zone;
+    std::string cinematic;
+    bool once = true;
+};
+
+struct ModelProp                                                             // modèle 3D (.obj) affiché sur la carte
+{
+    std::string model;
+    sf::Vector2f position{0.f, 0.f};
+    float radius = 40.f;                // taille à l'écran, en pixels
+    float spinDegPerSec = 45.f;         // rotation sur lui-même
+    float tiltDeg = 40.f;               // inclinaison de la vue (90 = vu exactement du dessus)
+    sf::Color color{200, 200, 255};
+};
+
+struct LevelData
+{
+    sf::Vector2f playerStart{400.f, 300.f};
+    std::string music;                  // musique de ce niveau ("" = musique par défaut)
+
+    std::vector<TileOverride> tiles;
+    std::vector<PropInstance> props;
+    std::vector<Collider> colliders;
+    std::vector<SpawnPoint> spawns;
+    std::vector<Door> doors;
+    std::vector<Trigger> triggers;
+    std::vector<ModelProp> models;
+
+    // false si le fichier est absent ou illisible (les valeurs par défaut sont alors conservées)
+    bool load(const std::string& path);
+    // sauvegarde atomique, avec copie .bak de l'ancienne version
+    bool save(const std::string& path) const;
+
+    std::string toJsonString() const;
+    bool fromJsonString(const std::string& text);
+
+    // une seule entrée par case : la dernière demande remplace la précédente
+    void setTileOverride(int x, int y, bool solid);
+    void removeTileOverride(int x, int y);
+};
+
+namespace LevelPaths
+{
+    inline std::string mapFile(const std::string& level)   { return "assets/maps/" + level + ".tmj"; }
+    inline std::string levelFile(const std::string& level) { return "assets/maps/" + level + ".level.json"; }
+}
